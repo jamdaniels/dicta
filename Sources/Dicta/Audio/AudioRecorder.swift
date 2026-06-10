@@ -154,4 +154,9 @@ final class AudioRecorder: @unchecked Sendable {
         guard !samples.isEmpty else { return 0 }
         return vDSP.rootMeanSquare(samples)
     }
+
+    static func peakMagnitude(_ samples: [Float]) -> Float {
+        guard !samples.isEmpty else { return 0 }
+        return vDSP.maximumMagnitude(samples)
+    }
 }

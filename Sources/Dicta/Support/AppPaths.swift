@@ -9,8 +9,4 @@ enum AppPaths {
     static var historyDatabaseURL: URL {
         applicationSupportDirectory.appendingPathComponent("history.sqlite")
     }
-
-    static func ensureApplicationSupportDirectory() throws {
-        try FileManager.default.createDirectory(at: applicationSupportDirectory, withIntermediateDirectories: true)
-    }
 }

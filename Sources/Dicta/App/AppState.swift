@@ -142,7 +142,15 @@ final class AppState: ObservableObject {
         eventTap.onHotkeyDown = { [weak self] in Task { @MainActor in self?.handleKeyDown() } }
         eventTap.onHotkeyUp = { [weak self] in Task { @MainActor in self?.handleKeyUp() } }
         eventTap.onEscape = { [weak self] in Task { @MainActor in self?.handleEscape() } }
-        recorder.onAutoStop = { [weak self] in Task { @MainActor in self?.stopAndTranscribe() } }
+        recorder.onAutoStop = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                // The engine still thinks the hotkey session is active; reset
+                // it so the next press starts a new dictation.
+                self.hotkeyEngine.reset()
+                self.stopAndTranscribe()
+            }
+        }
     }
 
     private func configureTimers() {
@@ -219,7 +227,7 @@ final class AppState: ObservableObject {
             }
             guard let self, !Task.isCancelled else { return }
             let samples = self.recorder.stop()
-            let peak = samples.map(abs).max() ?? 0
+            let peak = AudioRecorder.peakMagnitude(samples)
             AppLog.recording.notice("mic test samples=\(samples.count, privacy: .public) peak=\(peak, privacy: .public)")
             self.micTestState = peak >= 0.001 ? .passed : .failed("No audio detected from this input")
             self.micTestTask = nil
@@ -279,7 +287,7 @@ final class AppState: ObservableObject {
         // A dictation whose loudest moment is this quiet contains no speech;
         // tell the user the microphone is dead instead of silently inserting
         // nothing.
-        let peak = samples.map(abs).max() ?? 0
+        let peak = AudioRecorder.peakMagnitude(samples)
         AppLog.recording.notice("recording stats samples=\(samples.count, privacy: .public) peak=\(peak, privacy: .public)")
         guard peak >= 0.001 else {
             fail(withMessage: "No audio detected — test your microphone in Settings")

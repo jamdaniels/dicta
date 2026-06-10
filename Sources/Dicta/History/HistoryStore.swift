@@ -77,17 +77,17 @@ final class HistoryStore: ObservableObject {
 
     func lastSevenDailyTotals(now: Date = Date(), calendar: Calendar = .current) throws -> [(Date, Int)] {
         let today = calendar.startOfDay(for: now)
-        return try (0..<7).reversed().map { offset in
-            let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
-            let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(24 * 60 * 60)
-            let count = try dbQueue.read { db in
-                try Int.fetchOne(
+        return try dbQueue.read { db in
+            try (0..<7).reversed().map { offset in
+                let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
+                let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(24 * 60 * 60)
+                let count = try Int.fetchOne(
                     db,
                     sql: "SELECT COALESCE(SUM(wordCount), 0) FROM transcripts WHERE createdAt >= ? AND createdAt < ?",
                     arguments: [day, next]
                 ) ?? 0
+                return (day, count)
             }
-            return (day, count)
         }
     }
 

@@ -75,6 +75,13 @@ struct HotkeyEngine {
         }
     }
 
+    /// Returns the engine to idle; call when recording ends outside the
+    /// engine's control (e.g. the recorder auto-stops at max duration), so
+    /// the next press starts a new cycle instead of acting as a stale stop.
+    mutating func reset() {
+        mode = .idle
+    }
+
     mutating func escPressed(now: Date) -> [Output] {
         switch mode {
         case .pushToTalk, .handsFree:

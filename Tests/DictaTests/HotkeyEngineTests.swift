@@ -28,6 +28,19 @@ import Testing
         #expect(engine.timeout(now: t.addingTimeInterval(0.5)) == [])
     }
 
+    @Test func resetAfterExternalStopAllowsNewCycle() {
+        var engine = HotkeyEngine()
+        let t = Date()
+        _ = engine.keyDown(now: t)
+        _ = engine.keyUp(now: t.addingTimeInterval(0.05))
+        #expect(engine.keyDown(now: t.addingTimeInterval(0.2)) == [.startRecording])
+        // Recording ends outside the engine (auto-stop at max duration).
+        engine.reset()
+        // The next press must start a new cycle, not act as a hands-free stop.
+        #expect(engine.keyDown(now: t.addingTimeInterval(1.0)) == [])
+        #expect(engine.timeout(now: t.addingTimeInterval(1.4)) == [.startRecording])
+    }
+
     @Test func escapeCancelsRecording() {
         var engine = HotkeyEngine()
         let t = Date()

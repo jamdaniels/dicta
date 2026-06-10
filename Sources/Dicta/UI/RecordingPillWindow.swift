@@ -23,6 +23,7 @@ final class RecordingPillWindow {
     }
 
     func hide() {
+        model.isVisible = false
         panel?.orderOut(nil)
     }
 
@@ -45,6 +46,7 @@ final class RecordingPillWindow {
             self.panel = panel
         }
         position()
+        model.isVisible = true
         panel?.orderFrontRegardless()
     }
 
@@ -62,6 +64,8 @@ final class RecordingPillWindow {
 private final class PillModel: ObservableObject {
     @Published var phase: RecordingPillWindow.Phase = .recording
     var bandsProvider: (@MainActor () -> [Float])?
+    /// Gates the animation timer so the hidden panel stops re-rendering.
+    var isVisible = false
 }
 
 private enum PillMetrics {
@@ -96,6 +100,13 @@ private struct RecordingPillView: View {
     }
 
     private func tick() {
+        guard model.isVisible else {
+            // Settle to baseline once so the ordered-out panel stops animating.
+            if levels.contains(where: { $0 != 0 }) {
+                levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+            }
+            return
+        }
         switch model.phase {
         case .recording:
             let targets = model.bandsProvider?() ?? []
