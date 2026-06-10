@@ -69,10 +69,14 @@ private final class PillModel: ObservableObject {
 }
 
 private enum PillMetrics {
-    static let width: CGFloat = 132
-    static let height: CGFloat = 36
-    static let dotSize: CGFloat = 5
+    static let dotSize: CGFloat = 4
+    static let spacing: CGFloat = 6
+    static let height: CGFloat = 32
     static let maxBarHeight: CGFloat = 24
+    // Visualizer width plus a 13 pt inset per side keeps the capsule hugging
+    // the bars instead of floating them in empty space.
+    static let width: CGFloat = CGFloat(SpectrumAnalyzer.bandCount) * dotSize
+        + CGFloat(SpectrumAnalyzer.bandCount - 1) * spacing + 26
 }
 
 private struct RecordingPillView: View {
@@ -80,8 +84,17 @@ private struct RecordingPillView: View {
     @State private var levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
     private let timer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
+    // Analyzer bands come low→high; show them blooming from the center so
+    // voice fundamentals drive the middle bars and sibilants the edges.
+    private static let displayBand: [Int] = {
+        let center = (SpectrumAnalyzer.bandCount - 1) / 2
+        return (0..<SpectrumAnalyzer.bandCount).map { position in
+            position >= center ? 2 * (position - center) : 2 * (center - position) - 1
+        }
+    }()
+
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: PillMetrics.spacing) {
             ForEach(levels.indices, id: \.self) { index in
                 Capsule()
                     .fill(model.phase == .recording ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
@@ -111,7 +124,8 @@ private struct RecordingPillView: View {
         case .recording:
             let targets = model.bandsProvider?() ?? []
             for index in levels.indices {
-                let target = index < targets.count ? targets[index] : 0
+                let band = Self.displayBand[index]
+                let target = band < targets.count ? targets[band] : 0
                 // Fast attack, slow release keeps the dots lively but lets
                 // them settle back to dots in silence without flicker.
                 let factor: Float = target > levels[index] ? 0.55 : 0.18

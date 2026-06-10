@@ -34,6 +34,11 @@ final class AppState: ObservableObject {
     // across reboots/replugs, which silently rebinds to the wrong device.
     @AppStorage("selectedMicrophoneUID") var selectedMicrophoneUID: String = ""
     @AppStorage("playStartSound") var playStartSound: Bool = true
+    @AppStorage("recordingCue") var recordingCueID: String = RecordingCue.defaultCue.rawValue
+
+    var recordingCue: RecordingCue {
+        RecordingCue(rawValue: recordingCueID) ?? .defaultCue
+    }
 
     /// Set by DictaApp so non-view code can open the main window.
     var openMainWindowAction: (() -> Void)?
@@ -263,7 +268,7 @@ final class AppState: ObservableObject {
             recordingState = .recording(startedAt: startDate ?? Date())
             pillWindow.showRecording(bandsProvider: { [weak self] in self?.recorder.bandLevels ?? [] })
             if playStartSound {
-                SoundPlayer.playBlip()
+                SoundPlayer.play(recordingCue)
             }
             AppLog.recording.info("recording started")
         } catch {

@@ -4,13 +4,21 @@ import Foundation
 /// Splits 16 kHz mono audio into a handful of speech-range frequency bands,
 /// returning normalized levels suitable for driving a visualizer.
 final class SpectrumAnalyzer {
-    static let bandCount = 6
+    static let bandCount = 7
 
     private static let fftSize = 512
     private static let log2n = vDSP_Length(9)
-    // Band edges in FFT bins (bin width = 16000 / 512 = 31.25 Hz), covering
-    // roughly 90 Hz – 6 kHz where speech energy lives.
-    private static let bandEdges: [Int] = [3, 7, 14, 27, 52, 100, 192]
+    // Band edges in FFT bins (bin width = 16000 / 512 = 31.25 Hz), log-spaced
+    // over roughly 95 Hz – 4 kHz: voice fundamentals in the low bands, formants
+    // through the middle, sibilants at the top.
+    private static let bandEdges: [Int] = [3, 5, 8, 13, 21, 38, 70, 128]
+
+    // Adaptive gain so quiet microphones still drive the full visual range:
+    // rises quickly toward the loudest recent band, decays slowly between
+    // utterances, and never drops below a floor that would blow room noise
+    // up to full scale. Only touched from the audio tap thread.
+    private static let peakFloor: Float = 0.004
+    private var adaptivePeak: Float = SpectrumAnalyzer.peakFloor
 
     private let fftSetup: FFTSetup?
     private let window: [Float]
@@ -50,22 +58,30 @@ final class SpectrumAnalyzer {
             }
         }
 
-        return (0..<Self.bandCount).map { band in
+        let amplitudes = (0..<Self.bandCount).map { band -> Float in
             let lo = Self.bandEdges[band]
             let hi = Self.bandEdges[band + 1]
             var mean: Float = 0
             magnitudes.withUnsafeBufferPointer { ptr in
                 vDSP_meanv(ptr.baseAddress! + lo, 1, &mean, vDSP_Length(hi - lo))
             }
-            return Self.normalize(mean / Float(Self.fftSize))
+            return mean / Float(Self.fftSize)
         }
+
+        if let loudest = amplitudes.max(), loudest > adaptivePeak {
+            adaptivePeak += (loudest - adaptivePeak) * 0.5
+        } else {
+            adaptivePeak = max(Self.peakFloor, adaptivePeak * 0.99)
+        }
+        return amplitudes.map(normalize)
     }
 
-    /// Maps a raw band amplitude to [0, 1] with a soft knee and a noise gate
-    /// so silence collapses to zero instead of jittering.
-    private static func normalize(_ amplitude: Float) -> Float {
-        let gated = max(0, amplitude - 0.0008)
-        let level = pow(min(1, gated * 40), 0.6)
+    /// Maps a raw band amplitude to [0, 1] relative to the adaptive peak, with
+    /// a soft knee and a noise gate so silence collapses to zero instead of
+    /// jittering.
+    private func normalize(_ amplitude: Float) -> Float {
+        let gated = max(0, amplitude - 0.0006)
+        let level = pow(min(1, gated / adaptivePeak), 0.55)
         return level < 0.04 ? 0 : level
     }
 }

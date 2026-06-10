@@ -75,13 +75,22 @@ private struct SettingsForm: View {
 
             Section("Sound") {
                 Toggle("Play sound when recording starts", isOn: $state.playStartSound)
-                LabeledContent("Preview") {
-                    Button {
-                        SoundPlayer.playBlip()
-                    } label: {
-                        Image(systemName: "play.fill")
+                LabeledContent("Sound") {
+                    HStack(spacing: 8) {
+                        Picker("Sound", selection: cueSelection) {
+                            ForEach(RecordingCue.allCases) { cue in
+                                Text(cue.displayName).tag(cue)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        Button {
+                            SoundPlayer.play(state.recordingCue)
+                        } label: {
+                            Image(systemName: "play.fill")
+                        }
+                        .accessibilityLabel("Play sound")
                     }
-                    .accessibilityLabel("Play sound")
                 }
             }
 
@@ -96,6 +105,18 @@ private struct SettingsForm: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// Writes through AppState and auditions the cue, so picking from the
+    /// menu doubles as a preview.
+    private var cueSelection: Binding<RecordingCue> {
+        Binding(
+            get: { state.recordingCue },
+            set: { cue in
+                state.recordingCueID = cue.rawValue
+                SoundPlayer.play(cue)
+            }
+        )
     }
 
     @ViewBuilder private var micTestRow: some View {

@@ -26,12 +26,7 @@ mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
 cp "$ROOT_DIR/Resources/Info.plist" "$INFO_PLIST"
-if [ -f "$ROOT_DIR/Resources/blip.aiff" ]; then
-  cp "$ROOT_DIR/Resources/blip.aiff" "$APP_RESOURCES/blip.aiff"
-fi
-if [ -f "$ROOT_DIR/Resources/blip.wav" ]; then
-  cp "$ROOT_DIR/Resources/blip.wav" "$APP_RESOURCES/blip.wav"
-fi
+cp "$ROOT_DIR"/Resources/cue-*.wav "$APP_RESOURCES/"
 
 RESOURCE_BUNDLE_DIR="$(dirname "$BUILD_BINARY")"
 find "$RESOURCE_BUNDLE_DIR" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$APP_RESOURCES/" \;
