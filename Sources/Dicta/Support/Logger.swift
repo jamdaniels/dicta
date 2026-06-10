@@ -1,7 +1,7 @@
 import OSLog
 
 enum AppLog {
-    static let subsystem = "com.dicta.app"
+    static let subsystem = "com.jamdaniels.dicta"
     static let app = Logger(subsystem: subsystem, category: "app")
     static let permissions = Logger(subsystem: subsystem, category: "permissions")
     static let recording = Logger(subsystem: subsystem, category: "recording")

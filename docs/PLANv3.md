@@ -221,7 +221,7 @@ Conventions:
    `DictaTests`, and dependencies FluidAudio and GRDB.
 3. Create the source folder structure above.
 4. Create `Resources/Info.plist` with:
-   - `CFBundleIdentifier = com.dicta.app`
+   - `CFBundleIdentifier = com.jamdaniels.dicta`
    - `CFBundleName = Dicta`
    - `CFBundleExecutable = Dicta`
    - `CFBundlePackageType = APPL`

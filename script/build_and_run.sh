@@ -3,7 +3,7 @@ set -euo pipefail
 
 MODE="${1:-run}"
 APP_NAME="Dicta"
-BUNDLE_ID="com.dicta.app"
+BUNDLE_ID="com.jamdaniels.dicta"
 MIN_SYSTEM_VERSION="14.0"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,7 +35,16 @@ fi
 
 RESOURCE_BUNDLE_DIR="$(dirname "$BUILD_BINARY")"
 find "$RESOURCE_BUNDLE_DIR" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$APP_RESOURCES/" \;
-/usr/bin/codesign --force --sign - "$APP_BUNDLE" >/dev/null
+
+# Sign with a stable identity when available so TCC permissions (microphone,
+# accessibility, input monitoring) survive rebuilds. Ad-hoc signatures get a
+# new identity on every build, which resets the permission grants.
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' 'NR==1 {print $2}')}"
+if [ -z "$CODESIGN_IDENTITY" ]; then
+  CODESIGN_IDENTITY="-"
+  echo "warning: no signing identity found, ad-hoc signing (permissions reset on each rebuild)" >&2
+fi
+/usr/bin/codesign --force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP_BUNDLE" >/dev/null
 
 open_app() {
   /usr/bin/open -n "$APP_BUNDLE"

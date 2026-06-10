@@ -10,6 +10,8 @@ swift test
 ./script/build_and_run.sh --verify
 ```
 
+If `swift test` fails with `no such module 'Testing'`, the active developer directory is the Command Line Tools, which lack Swift Testing. Run with the full Xcode toolchain instead: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` (or `sudo xcode-select -s /Applications/Xcode.app` once).
+
 Use `./script/build_and_run.sh` for local app launches. It stages `dist/Dicta.app`, ad-hoc signs it, and opens the bundle so macOS permissions attach to the app instead of a bare SwiftPM executable.
 
 ## Permissions

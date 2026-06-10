@@ -17,9 +17,34 @@ import Testing
             }
         }
 
-        let samples = try DictaAudioConverter().convert(buffer: buffer)
+        let converter = DictaAudioConverter()
+        var samples = try converter.convert(buffer: buffer)
+        samples += converter.flush()
         #expect(samples.count > 15_800)
         #expect(samples.count < 16_200)
         #expect((samples.map(abs).max() ?? 0) > 0.1)
+    }
+
+    // Streaming regression: the converter is reused across tap buffers, so a
+    // second convert call must still produce audio (signalling endOfStream
+    // after the first call used to finalize the rate converter).
+    @Test func sequentialBuffersKeepProducingAudio() throws {
+        let sampleRate = 32_000.0
+        let frames = AVAudioFrameCount(2048)
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
+        let converter = DictaAudioConverter()
+
+        for iteration in 0..<5 {
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+            buffer.frameLength = frames
+            let data = buffer.floatChannelData![0]
+            for frame in 0..<Int(frames) {
+                data[frame] = sin(Float(frame) * 2 * .pi * 440 / Float(sampleRate)) * 0.5
+            }
+
+            let samples = try converter.convert(buffer: buffer)
+            #expect(samples.count > 900, "iteration \(iteration) produced too few samples")
+            #expect((samples.map(abs).max() ?? 0) > 0.1, "iteration \(iteration) produced silence")
+        }
     }
 }

@@ -4,44 +4,52 @@ struct HistoryView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("History")
-                .font(.largeTitle.weight(.semibold))
+        HistoryList(store: state.historyStore)
+    }
+}
 
-            if state.historyStore.recent.isEmpty {
+private struct HistoryList: View {
+    @ObservedObject var store: HistoryStore
+
+    var body: some View {
+        Group {
+            if store.recent.isEmpty {
                 ContentUnavailableView(
                     "No History",
                     systemImage: "text.bubble",
                     description: Text("Completed dictations will appear here.")
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List {
-                    ForEach(state.historyStore.recent) { transcript in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(transcript.createdAt, style: .relative)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text("\(transcript.wordCount) words")
-                                    .foregroundStyle(.secondary)
-                                Button {
-                                    state.historyStore.copy(transcript)
-                                } label: {
-                                    Label("Copy", systemImage: "doc.on.doc")
-                                }
+                List(store.recent) { transcript in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(transcript.createdAt, format: .relative(presentation: .named))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(transcript.wordCount) words")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Button {
+                                store.copy(transcript)
+                            } label: {
+                                Image(systemName: "doc.on.doc")
                             }
-                            Text(transcript.text)
-                                .lineLimit(3)
+                            .buttonStyle(.borderless)
+                            .help("Copy transcript")
                         }
-                        .padding(.vertical, 6)
+                        Text(transcript.text)
+                            .lineLimit(3)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 4)
+                    .contextMenu {
+                        Button("Copy") { store.copy(transcript) }
                     }
                 }
-                .listStyle(.inset)
+                .listStyle(.inset(alternatesRowBackgrounds: true))
             }
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task { try? state.historyStore.loadRecent() }
+        .task { try? store.loadRecent() }
     }
 }

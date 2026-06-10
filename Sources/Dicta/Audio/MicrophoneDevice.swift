@@ -3,7 +3,27 @@ import Foundation
 
 struct MicrophoneDevice: Identifiable, Equatable {
     let id: AudioDeviceID
+    let uid: String
     let name: String
+
+    /// Resolves a persisted device UID to the current (transient) device ID.
+    /// CoreAudio device IDs change across reboots and replugs, so only the
+    /// UID is safe to store.
+    static func deviceID(forUID uid: String) -> AudioDeviceID? {
+        allInputDevices().first { $0.uid == uid }?.id
+    }
+
+    static func defaultInputDeviceID() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var deviceID = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID)
+        return status == noErr && deviceID != 0 ? deviceID : nil
+    }
 
     static func allInputDevices() -> [MicrophoneDevice] {
         var address = AudioObjectPropertyAddress(
@@ -18,8 +38,22 @@ struct MicrophoneDevice: Identifiable, Equatable {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return [] }
         return ids.compactMap { id in
             guard hasInputStreams(id) else { return nil }
-            return MicrophoneDevice(id: id, name: deviceName(id) ?? "Microphone \(id)")
+            return MicrophoneDevice(id: id, uid: deviceUID(id) ?? String(id), name: deviceName(id) ?? "Microphone \(id)")
         }
+    }
+
+    private static func deviceUID(_ id: AudioDeviceID) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var uid: CFString = "" as CFString
+        var size = UInt32(MemoryLayout<CFString>.size)
+        let status = withUnsafeMutablePointer(to: &uid) {
+            AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0)
+        }
+        return status == noErr ? uid as String : nil
     }
 
     private static func hasInputStreams(_ id: AudioDeviceID) -> Bool {

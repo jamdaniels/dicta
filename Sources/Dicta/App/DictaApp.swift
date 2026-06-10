@@ -7,31 +7,39 @@ struct DictaApp: App {
     @StateObject private var state = AppState()
 
     var body: some Scene {
-        MenuBarExtra("Dicta", systemImage: state.isRecording ? "waveform.badge.mic" : "waveform") {
+        MenuBarExtra {
             Button("Open") {
                 state.selectedSection = .overview
-                openWindow(id: "main")
-                NSApp.activate(ignoringOtherApps: true)
+                openMainWindow()
             }
             Button("Settings") {
                 state.selectedSection = .settings
-                openWindow(id: "main")
-                NSApp.activate(ignoringOtherApps: true)
+                openMainWindow()
             }
             Divider()
             Button("Quit") { NSApp.terminate(nil) }
+        } label: {
+            Image(systemName: state.isRecording ? "waveform.badge.mic" : "waveform")
+                .onAppear {
+                    // The menu-bar label is the app's only persistent view; use it
+                    // to start lifetime services and bridge openWindow to AppState.
+                    state.openMainWindowAction = { openWindow(id: "main") }
+                    state.startServices()
+                }
         }
 
         WindowGroup("Dicta", id: "main") {
             MainWindow()
                 .environmentObject(state)
-                .onAppear { state.startServices() }
-                .onDisappear { state.stopServices() }
         }
-        .defaultSize(width: 980, height: 640)
-        .windowResizability(.contentSize)
+        .defaultSize(width: 760, height: 520)
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
+    }
+
+    private func openMainWindow() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
     }
 }

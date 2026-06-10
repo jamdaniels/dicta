@@ -1,0 +1,71 @@
+import Accelerate
+import Foundation
+
+/// Splits 16 kHz mono audio into a handful of speech-range frequency bands,
+/// returning normalized levels suitable for driving a visualizer.
+final class SpectrumAnalyzer {
+    static let bandCount = 6
+
+    private static let fftSize = 512
+    private static let log2n = vDSP_Length(9)
+    // Band edges in FFT bins (bin width = 16000 / 512 = 31.25 Hz), covering
+    // roughly 90 Hz – 6 kHz where speech energy lives.
+    private static let bandEdges: [Int] = [3, 7, 14, 27, 52, 100, 192]
+
+    private let fftSetup: FFTSetup?
+    private let window: [Float]
+
+    init() {
+        fftSetup = vDSP_create_fftsetup(Self.log2n, FFTRadix(kFFTRadix2))
+        window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: Self.fftSize, isHalfWindow: false)
+    }
+
+    deinit {
+        if let fftSetup { vDSP_destroy_fftsetup(fftSetup) }
+    }
+
+    func bandLevels(for samples: [Float]) -> [Float] {
+        guard let fftSetup, !samples.isEmpty else {
+            return [Float](repeating: 0, count: Self.bandCount)
+        }
+
+        var input = [Float](repeating: 0, count: Self.fftSize)
+        let recent = samples.suffix(Self.fftSize)
+        input.replaceSubrange(0..<recent.count, with: recent)
+        vDSP.multiply(input, window, result: &input)
+
+        let halfSize = Self.fftSize / 2
+        var real = [Float](repeating: 0, count: halfSize)
+        var imag = [Float](repeating: 0, count: halfSize)
+        var magnitudes = [Float](repeating: 0, count: halfSize)
+
+        real.withUnsafeMutableBufferPointer { realPtr in
+            imag.withUnsafeMutableBufferPointer { imagPtr in
+                var split = DSPSplitComplex(realp: realPtr.baseAddress!, imagp: imagPtr.baseAddress!)
+                input.withUnsafeBytes { raw in
+                    vDSP_ctoz(raw.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(halfSize))
+                }
+                vDSP_fft_zrip(fftSetup, &split, 1, Self.log2n, FFTDirection(FFT_FORWARD))
+                vDSP_zvabs(&split, 1, &magnitudes, 1, vDSP_Length(halfSize))
+            }
+        }
+
+        return (0..<Self.bandCount).map { band in
+            let lo = Self.bandEdges[band]
+            let hi = Self.bandEdges[band + 1]
+            var mean: Float = 0
+            magnitudes.withUnsafeBufferPointer { ptr in
+                vDSP_meanv(ptr.baseAddress! + lo, 1, &mean, vDSP_Length(hi - lo))
+            }
+            return Self.normalize(mean / Float(Self.fftSize))
+        }
+    }
+
+    /// Maps a raw band amplitude to [0, 1] with a soft knee and a noise gate
+    /// so silence collapses to zero instead of jittering.
+    private static func normalize(_ amplitude: Float) -> Float {
+        let gated = max(0, amplitude - 0.0008)
+        let level = pow(min(1, gated * 40), 0.6)
+        return level < 0.04 ? 0 : level
+    }
+}

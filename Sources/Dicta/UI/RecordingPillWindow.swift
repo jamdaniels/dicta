@@ -3,15 +3,33 @@ import SwiftUI
 
 @MainActor
 final class RecordingPillWindow {
-    private var panel: NSPanel?
-    private var levelProvider: (@MainActor () -> Float)?
+    enum Phase {
+        case recording
+        case transcribing
+    }
 
-    func show(levelProvider: @escaping @MainActor () -> Float) {
-        self.levelProvider = levelProvider
+    private var panel: NSPanel?
+    private let model = PillModel()
+
+    func showRecording(bandsProvider: @escaping @MainActor () -> [Float]) {
+        model.bandsProvider = bandsProvider
+        model.phase = .recording
+        present()
+    }
+
+    func showTranscribing() {
+        model.phase = .transcribing
+        present()
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+    }
+
+    private func present() {
         if panel == nil {
-            let view = RecordingPillView(levelProvider: levelProvider)
             let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 220, height: 58),
+                contentRect: NSRect(x: 0, y: 0, width: PillMetrics.width, height: PillMetrics.height),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -22,15 +40,12 @@ final class RecordingPillWindow {
             panel.backgroundColor = .clear
             panel.isOpaque = false
             panel.hasShadow = true
-            panel.contentView = NSHostingView(rootView: view)
+            panel.ignoresMouseEvents = true
+            panel.contentView = NSHostingView(rootView: RecordingPillView(model: model))
             self.panel = panel
         }
         position()
         panel?.orderFrontRegardless()
-    }
-
-    func hide() {
-        panel?.orderOut(nil)
     }
 
     private func position() {
@@ -43,24 +58,62 @@ final class RecordingPillWindow {
     }
 }
 
+@MainActor
+private final class PillModel: ObservableObject {
+    @Published var phase: RecordingPillWindow.Phase = .recording
+    var bandsProvider: (@MainActor () -> [Float])?
+}
+
+private enum PillMetrics {
+    static let width: CGFloat = 132
+    static let height: CGFloat = 36
+    static let dotSize: CGFloat = 5
+    static let maxBarHeight: CGFloat = 24
+}
+
 private struct RecordingPillView: View {
-    let levelProvider: @MainActor () -> Float
-    @State private var level: Float = 0
-    private let timer = Timer.publish(every: 0.08, on: .main, in: .common).autoconnect()
+    @ObservedObject fileprivate var model: PillModel
+    @State private var levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+    private let timer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "waveform")
-                .foregroundStyle(.red)
-            ProgressView(value: min(Double(level * 8), 1))
-                .progressViewStyle(.linear)
-                .frame(width: 120)
-            Text("Recording")
-                .font(.callout)
+        HStack(spacing: 7) {
+            ForEach(levels.indices, id: \.self) { index in
+                Capsule()
+                    .fill(model.phase == .recording ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .frame(width: PillMetrics.dotSize, height: height(for: index))
+            }
         }
-        .padding(.horizontal, 16)
-        .frame(width: 220, height: 58)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .onReceive(timer) { _ in level = levelProvider() }
+        .frame(maxHeight: .infinity)
+        .frame(width: PillMetrics.width, height: PillMetrics.height)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
+        .onReceive(timer) { _ in tick() }
+    }
+
+    private func height(for index: Int) -> CGFloat {
+        PillMetrics.dotSize + CGFloat(levels[index]) * (PillMetrics.maxBarHeight - PillMetrics.dotSize)
+    }
+
+    private func tick() {
+        switch model.phase {
+        case .recording:
+            let targets = model.bandsProvider?() ?? []
+            for index in levels.indices {
+                let target = index < targets.count ? targets[index] : 0
+                // Fast attack, slow release keeps the dots lively but lets
+                // them settle back to dots in silence without flicker.
+                let factor: Float = target > levels[index] ? 0.55 : 0.18
+                levels[index] += (target - levels[index]) * factor
+                if levels[index] < 0.02 { levels[index] = 0 }
+            }
+        case .transcribing:
+            // A soft traveling wave signals "working" without audio input.
+            let time = Date().timeIntervalSinceReferenceDate
+            for index in levels.indices {
+                let wave = (sin(time * 5 - Double(index) * 0.9) + 1) / 2
+                levels[index] = Float(0.12 + wave * 0.3)
+            }
+        }
     }
 }

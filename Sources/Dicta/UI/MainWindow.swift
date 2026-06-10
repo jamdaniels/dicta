@@ -28,8 +28,7 @@ struct MainWindow: View {
                     }
                 }
             }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
         } detail: {
             switch state.selectedSection {
             case .overview:
@@ -40,6 +39,7 @@ struct MainWindow: View {
                 SettingsView()
             }
         }
-        .frame(width: 980, height: 640)
+        .navigationTitle(state.selectedSection.rawValue)
+        .frame(minWidth: 640, minHeight: 440)
     }
 }

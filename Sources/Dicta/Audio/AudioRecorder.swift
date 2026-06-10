@@ -1,4 +1,6 @@
 import AVFoundation
+import Accelerate
+import AudioToolbox
 import Foundation
 
 struct AudioRecorderPolicy {
@@ -19,53 +21,127 @@ struct AudioRecorderPolicy {
     }
 }
 
-final class AudioRecorder: ObservableObject {
-    @Published private(set) var rmsLevel: Float = 0
+final class AudioRecorder: @unchecked Sendable {
+    enum RecorderError: Error {
+        case inputUnavailable
+        case deviceSelectionFailed(OSStatus)
+    }
 
     var onAutoStop: (@MainActor @Sendable () -> Void)?
 
-    private let engine = AVAudioEngine()
+    // Recreated on every start so we always bind to the device that is
+    // current *now* — a cached engine keeps a stale input if the default
+    // device changed (or the selection changed) since app launch.
+    private var engine: AVAudioEngine?
     private let converter = DictaAudioConverter()
     private let policy: AudioRecorderPolicy
-    private(set) var samples: [Float] = []
+    private let analyzer = SpectrumAnalyzer()
+
+    // The tap callback runs on a realtime audio thread while start/stop/rmsLevel
+    // are called from the main thread, so all sample state is guarded by `lock`.
+    private let lock = NSLock()
+    private var samples: [Float] = []
+    private var latestRMS: Float = 0
+    private var latestBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+    private var didAutoStop = false
     private var isRunning = false
 
     init(policy: AudioRecorderPolicy = AudioRecorderPolicy()) {
         self.policy = policy
     }
 
-    func start() throws {
+    var rmsLevel: Float {
+        lock.withLock { latestRMS }
+    }
+
+    /// Per-frequency-band levels in [0, 1] for the most recent audio, low to high.
+    var bandLevels: [Float] {
+        lock.withLock { latestBands }
+    }
+
+    /// Starts capturing. Pass a CoreAudio device ID to record from a specific
+    /// input, or nil for the system default input.
+    func start(deviceID: AudioDeviceID? = nil) throws {
         guard !isRunning else { return }
-        samples.removeAll(keepingCapacity: true)
+        lock.withLock {
+            samples.removeAll(keepingCapacity: true)
+            samples.reserveCapacity(policy.maxSamples)
+            latestRMS = 0
+            latestBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+            didAutoStop = false
+        }
+        let engine = AVAudioEngine()
         let input = engine.inputNode
+        if let deviceID {
+            try Self.setInputDevice(deviceID, on: input)
+        }
         let format = input.inputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            AppLog.recording.error("input format invalid (rate=\(format.sampleRate, privacy: .public) ch=\(format.channelCount, privacy: .public))")
+            throw RecorderError.inputUnavailable
+        }
+        AppLog.recording.info("recording from device=\(deviceID.map(String.init) ?? "default", privacy: .public) rate=\(format.sampleRate, privacy: .public) ch=\(format.channelCount, privacy: .public)")
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             self?.append(buffer: buffer)
         }
         engine.prepare()
         try engine.start()
+        self.engine = engine
         isRunning = true
     }
 
     func stop() -> [Float] {
-        guard isRunning else { return samples }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        guard isRunning else { return lock.withLock { samples } }
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
         isRunning = false
-        return samples
+        // The rate converter holds the last ~60 ms internally; drain it so
+        // the end of the utterance isn't clipped.
+        let tail = converter.flush()
+        return lock.withLock {
+            samples.append(contentsOf: tail)
+            return samples
+        }
+    }
+
+    private static func setInputDevice(_ deviceID: AudioDeviceID, on input: AVAudioInputNode) throws {
+        guard let audioUnit = input.audioUnit else { throw RecorderError.inputUnavailable }
+        var device = deviceID
+        let status = AudioUnitSetProperty(
+            audioUnit,
+            kAudioOutputUnitProperty_CurrentDevice,
+            kAudioUnitScope_Global,
+            0,
+            &device,
+            UInt32(MemoryLayout<AudioDeviceID>.size)
+        )
+        guard status == noErr else {
+            AppLog.recording.error("input device selection failed status=\(status, privacy: .public) device=\(deviceID, privacy: .public)")
+            throw RecorderError.deviceSelectionFailed(status)
+        }
     }
 
     func cancel() {
         _ = stop()
-        samples.removeAll()
+        lock.withLock { samples.removeAll() }
     }
 
     private func append(buffer: AVAudioPCMBuffer) {
         do {
             let converted = try converter.convert(buffer: buffer)
-            samples.append(contentsOf: converted)
-            rmsLevel = Self.rms(converted)
-            if policy.shouldAutoStop(sampleCount: samples.count) {
+            let bands = analyzer.bandLevels(for: converted)
+            let shouldAutoStop: Bool = lock.withLock {
+                samples.append(contentsOf: converted)
+                latestRMS = Self.rms(converted)
+                latestBands = bands
+                if policy.shouldAutoStop(sampleCount: samples.count), !didAutoStop {
+                    didAutoStop = true
+                    return true
+                }
+                return false
+            }
+            if shouldAutoStop {
                 let callback = onAutoStop
                 Task { @MainActor in callback?() }
             }
@@ -76,7 +152,6 @@ final class AudioRecorder: ObservableObject {
 
     static func rms(_ samples: [Float]) -> Float {
         guard !samples.isEmpty else { return 0 }
-        let sum = samples.reduce(Float(0)) { $0 + ($1 * $1) }
-        return sqrt(sum / Float(samples.count))
+        return vDSP.rootMeanSquare(samples)
     }
 }
