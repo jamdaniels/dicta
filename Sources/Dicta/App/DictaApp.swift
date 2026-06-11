@@ -23,13 +23,19 @@ struct DictaApp: App {
             Divider()
             Button("Quit") { NSApp.terminate(nil) }
         } label: {
-            Image(systemName: state.isRecording ? "record.circle" : "waveform.mid")
-                .onAppear {
-                    // The menu-bar label is the app's only persistent view; use it
-                    // to start lifetime services and bridge openWindow to AppState.
-                    state.openMainWindowAction = { openWindow(id: "main") }
-                    state.startServices()
+            Group {
+                if state.isRecording {
+                    Image(systemName: "record.circle")
+                } else {
+                    Image(nsImage: MenuBarIcon.buddy)
                 }
+            }
+            .onAppear {
+                // The menu-bar label is the app's only persistent view; use it
+                // to start lifetime services and bridge openWindow to AppState.
+                state.openMainWindowAction = { openWindow(id: "main") }
+                state.startServices()
+            }
         }
 
         // A single-instance Window (not WindowGroup) so launch/scene
