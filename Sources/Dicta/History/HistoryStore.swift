@@ -17,8 +17,12 @@ final class HistoryStore: ObservableObject {
         var topWords: [TopWord] = []
     }
 
+    static let pageSize = 50
+
     private let dbQueue: DatabaseQueue
+    private var loadedLimit = HistoryStore.pageSize
     @Published private(set) var recent: [Transcript] = []
+    @Published private(set) var hasMore = false
 
     init(url: URL = AppPaths.historyDatabaseURL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -65,8 +69,28 @@ final class HistoryStore: ObservableObject {
         }
     }
 
-    func loadRecent(limit: Int = 100) throws {
-        recent = try fetchRecent(limit: limit)
+    /// Reloads up to the currently paged-in limit; one extra row tells us
+    /// whether a "Load More" page exists without a separate COUNT query.
+    func loadRecent() throws {
+        var rows = try fetchRecent(limit: loadedLimit + 1)
+        hasMore = rows.count > loadedLimit
+        if hasMore { rows.removeLast() }
+        recent = rows
+    }
+
+    func loadMore() throws {
+        loadedLimit += Self.pageSize
+        try loadRecent()
+    }
+
+    /// Searches every stored transcript, not just the paged-in ones. Filtering
+    /// in Swift keeps the Unicode-aware case folding that SQLite's LIKE lacks;
+    /// the 30-day prune keeps the full fetch small.
+    func search(matching query: String) throws -> [Transcript] {
+        try dbQueue.read { db in
+            try Transcript.order(Column("createdAt").desc).fetchAll(db)
+        }
+        .filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
 
     func prune(now: Date = Date(), calendar: Calendar = .current) throws {
@@ -86,22 +110,6 @@ final class HistoryStore: ObservableObject {
                 sql: "SELECT COALESCE(SUM(wordCount), 0) FROM transcripts WHERE createdAt >= ? AND createdAt < ?",
                 arguments: [start, end]
             ) ?? 0
-        }
-    }
-
-    func lastSevenDailyTotals(now: Date = Date(), calendar: Calendar = .current) throws -> [(Date, Int)] {
-        let today = calendar.startOfDay(for: now)
-        return try dbQueue.read { db in
-            try (0..<7).reversed().map { offset in
-                let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
-                let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(24 * 60 * 60)
-                let count = try Int.fetchOne(
-                    db,
-                    sql: "SELECT COALESCE(SUM(wordCount), 0) FROM transcripts WHERE createdAt >= ? AND createdAt < ?",
-                    arguments: [day, next]
-                ) ?? 0
-                return (day, count)
-            }
         }
     }
 

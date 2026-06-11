@@ -9,7 +9,7 @@ enum RecordingCue: String, CaseIterable, Identifiable {
     case glass
     case wood
 
-    static let defaultCue: RecordingCue = .pop
+    static let defaultCue: RecordingCue = .wood
 
     var id: String { rawValue }
 

@@ -47,6 +47,55 @@ private struct SettingsForm: View {
                 micTestRow
             }
 
+            Section("Sound") {
+                Toggle("Play sound when recording starts", isOn: $state.playStartSound)
+                LabeledContent("Recording cue") {
+                    HStack(spacing: 8) {
+                        Picker("Recording cue", selection: cueSelection) {
+                            ForEach(RecordingCue.allCases) { cue in
+                                Text(cue.displayName).tag(cue)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        Button {
+                            SoundPlayer.play(state.recordingCue)
+                        } label: {
+                            Image(systemName: "play.fill")
+                        }
+                        .accessibilityLabel("Play sound")
+                    }
+                }
+                .disabled(!state.playStartSound)
+            }
+
+            Section {
+                modelRow
+            } header: {
+                Text("Model")
+            } footer: {
+                Text("Transcribes with parakeet-tdt-0.6b-v3 (CoreML), fully locally after a one-time download (~600 MB). No restart needed.")
+                    .foregroundStyle(.secondary)
+            }
+
+            permissionsSection
+        }
+        .formStyle(.grouped)
+    }
+
+    private var allPermissionsGranted: Bool {
+        permissions.microphone == .granted
+            && permissions.accessibility == .granted
+            && permissions.inputMonitoring == .granted
+    }
+
+    @ViewBuilder private var permissionsSection: some View {
+        if allPermissionsGranted {
+            Section("Permissions") {
+                Label("All permissions granted", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
+        } else {
             Section {
                 permissionRow(
                     "Microphone",
@@ -72,39 +121,7 @@ private struct SettingsForm: View {
                 Text("Dicta needs all three to record, observe the hotkey, and insert text.")
                     .foregroundStyle(.secondary)
             }
-
-            Section("Sound") {
-                Toggle("Play sound when recording starts", isOn: $state.playStartSound)
-                LabeledContent("Sound") {
-                    HStack(spacing: 8) {
-                        Picker("Sound", selection: cueSelection) {
-                            ForEach(RecordingCue.allCases) { cue in
-                                Text(cue.displayName).tag(cue)
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        Button {
-                            SoundPlayer.play(state.recordingCue)
-                        } label: {
-                            Image(systemName: "play.fill")
-                        }
-                        .accessibilityLabel("Play sound")
-                    }
-                }
-            }
-
-            Section {
-                LabeledContent("ASR model", value: "parakeet-tdt-0.6b-v3 (CoreML)")
-                modelRow
-            } header: {
-                Text("Model")
-            } footer: {
-                Text("Runs fully locally after a one-time download (~600 MB). No restart needed.")
-                    .foregroundStyle(.secondary)
-            }
         }
-        .formStyle(.grouped)
     }
 
     /// Writes through AppState and auditions the cue, so picking from the

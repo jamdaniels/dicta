@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum MainSection: String, CaseIterable, Identifiable {
@@ -9,7 +10,7 @@ enum MainSection: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .overview: "chart.bar.xaxis"
+        case .overview: "house"
         case .history: "clock.arrow.circlepath"
         case .settings: "gearshape"
         }
@@ -29,6 +30,9 @@ struct MainWindow: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
+            .safeAreaInset(edge: .bottom) {
+                QuitButton()
+            }
         } detail: {
             switch state.selectedSection {
             case .overview:
@@ -41,5 +45,30 @@ struct MainWindow: View {
         }
         .navigationTitle(state.selectedSection.rawValue)
         .frame(minWidth: 640, minHeight: 440)
+    }
+}
+
+private struct QuitButton: View {
+    @State private var isHovering = false
+
+    var body: some View {
+        Button {
+            NSApp.terminate(nil)
+        } label: {
+            Label("Quit Dicta", systemImage: "power")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(isHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
     }
 }

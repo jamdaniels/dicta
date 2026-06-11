@@ -12,6 +12,10 @@ struct DictaApp: App {
                 state.selectedSection = .overview
                 openMainWindow()
             }
+            Button("History") {
+                state.selectedSection = .history
+                openMainWindow()
+            }
             Button("Settings") {
                 state.selectedSection = .settings
                 openMainWindow()
@@ -19,7 +23,7 @@ struct DictaApp: App {
             Divider()
             Button("Quit") { NSApp.terminate(nil) }
         } label: {
-            Image(systemName: state.isRecording ? "waveform.badge.mic" : "waveform")
+            Image(systemName: state.isRecording ? "record.circle" : "waveform.mid")
                 .onAppear {
                     // The menu-bar label is the app's only persistent view; use it
                     // to start lifetime services and bridge openWindow to AppState.
@@ -28,7 +32,9 @@ struct DictaApp: App {
                 }
         }
 
-        WindowGroup("Dicta", id: "main") {
+        // A single-instance Window (not WindowGroup) so launch/scene
+        // restoration can't spawn a second window behind the visible one.
+        Window("Dicta", id: "main") {
             MainWindow()
                 .environmentObject(state)
         }

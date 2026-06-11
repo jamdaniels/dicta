@@ -12,7 +12,6 @@ private struct OverviewContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var store: HistoryStore
     @State private var stats = HistoryStore.OverviewStats()
-    @State private var totals: [(Date, Int)] = []
 
     var body: some View {
         ScrollView {
@@ -30,8 +29,6 @@ private struct OverviewContent: View {
                     StatCard(title: "Words per Transcription", value: "\(stats.averageWordsPerTranscription)", unit: "avg")
                     StatCard(title: "Speaking Speed", value: "\(stats.averageWordsPerMinute)", unit: "wpm")
                 }
-
-                weeklyCard
 
                 Text("Hold \(state.hotkeySpec.displayName) to dictate, or double-press for hands-free. Press Esc to cancel.")
                     .font(.callout)
@@ -78,32 +75,6 @@ private struct OverviewContent: View {
         .cardStyle()
     }
 
-    private var weeklyCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Last 7 Days")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            let maxCount = max(totals.map(\.1).max() ?? 1, 1)
-            HStack(alignment: .bottom, spacing: 10) {
-                ForEach(Array(totals.enumerated()), id: \.offset) { _, item in
-                    VStack(spacing: 6) {
-                        Spacer(minLength: 0)
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(item.1 > 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
-                            .frame(maxWidth: 36)
-                            .frame(height: max(4, CGFloat(item.1) / CGFloat(maxCount) * 100))
-                        Text(item.0, format: .dateTime.weekday(.narrow))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .frame(height: 130)
-        }
-        .cardStyle()
-    }
-
     @ViewBuilder private var modelNotice: some View {
         switch state.modelState {
         case .ready:
@@ -123,7 +94,6 @@ private struct OverviewContent: View {
 
     private func refresh() {
         stats = (try? store.overviewStats()) ?? HistoryStore.OverviewStats()
-        totals = (try? store.lastSevenDailyTotals()) ?? []
     }
 }
 

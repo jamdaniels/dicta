@@ -10,8 +10,9 @@ struct HotkeyRecorderField: View {
     @State private var pendingModifierKeyCode: UInt16?
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(isRecording ? "Press a key or combination…" : state.hotkeySpec.displayName)
+                .textSelection(.disabled)
                 .font(.system(.body, design: .rounded).weight(.medium))
                 .foregroundStyle(isRecording ? .secondary : .primary)
                 .padding(.horizontal, 12)
@@ -27,7 +28,7 @@ struct HotkeyRecorderField: View {
                 .contentShape(Rectangle())
                 .onTapGesture { isRecording ? stopRecording() : startRecording() }
 
-            Button(isRecording ? "Cancel" : "Change…") {
+            Button(isRecording ? "Cancel" : "Change") {
                 isRecording ? stopRecording() : startRecording()
             }
 

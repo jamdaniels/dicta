@@ -10,6 +10,16 @@ struct HistoryView: View {
 
 private struct HistoryList: View {
     @ObservedObject var store: HistoryStore
+    @State private var searchText = ""
+    @State private var searchResults: [Transcript] = []
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespaces)
+    }
+
+    private var displayed: [Transcript] {
+        query.isEmpty ? store.recent : searchResults
+    }
 
     var body: some View {
         Group {
@@ -19,37 +29,104 @@ private struct HistoryList: View {
                     systemImage: "text.bubble",
                     description: Text("Completed dictations will appear here.")
                 )
+            } else if displayed.isEmpty {
+                ContentUnavailableView.search(text: searchText)
             } else {
-                List(store.recent) { transcript in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(transcript.createdAt, format: .relative(presentation: .named))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(transcript.wordCount) words")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Button {
-                                store.copy(transcript)
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Copy transcript")
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(displayed) { transcript in
+                            TranscriptCard(transcript: transcript, store: store)
                         }
-                        Text(transcript.text)
-                            .lineLimit(3)
-                            .textSelection(.enabled)
+                        if store.hasMore, query.isEmpty {
+                            Button("Load More") {
+                                try? store.loadMore()
+                            }
+                            .controlSize(.large)
+                            .padding(.top, 6)
+                        }
                     }
-                    .padding(.vertical, 4)
-                    .contextMenu {
-                        Button("Copy") { store.copy(transcript) }
-                    }
+                    .padding(24)
                 }
-                .listStyle(.inset(alternatesRowBackgrounds: true))
             }
         }
+        .searchable(text: $searchText, placement: .toolbar, prompt: "Search history")
         .task { try? store.loadRecent() }
+        .onChange(of: query) { refreshSearch() }
+        .onChange(of: store.recent) { refreshSearch() }
+    }
+
+    private func refreshSearch() {
+        guard !query.isEmpty else {
+            searchResults = []
+            return
+        }
+        searchResults = (try? store.search(matching: query)) ?? []
+    }
+}
+
+private struct TranscriptCard: View {
+    let transcript: Transcript
+    let store: HistoryStore
+    @State private var isHovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(transcript.createdAt, format: .relative(presentation: .named))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text("·")
+                    .foregroundStyle(.tertiary)
+                Text("\(transcript.wordCount) words")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                Spacer()
+                CopyButton { store.copy(transcript) }
+                    .opacity(isHovering ? 1 : 0)
+            }
+            Text(transcript.text)
+                .lineLimit(4)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.separator.opacity(isHovering ? 0.6 : 0), lineWidth: 1)
+        )
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.15)) { isHovering = hovering }
+        }
+        .contextMenu {
+            Button("Copy") { store.copy(transcript) }
+        }
+    }
+}
+
+private struct CopyButton: View {
+    let action: () -> Void
+    @State private var showingCheckmark = false
+    @State private var revertTask: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            action()
+            withAnimation(.easeOut(duration: 0.05)) { showingCheckmark = true }
+            revertTask?.cancel()
+            revertTask = Task {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.05)) { showingCheckmark = false }
+            }
+        } label: {
+            Image(systemName: showingCheckmark ? "checkmark" : "square.on.square")
+                .contentTransition(.opacity)
+                .foregroundStyle(.secondary)
+                .frame(width: 16, height: 16)
+        }
+        .buttonStyle(.borderless)
+        .help("Copy transcript")
     }
 }
