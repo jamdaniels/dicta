@@ -68,6 +68,7 @@ private struct TranscriptCard: View {
     let transcript: Transcript
     let store: HistoryStore
     @State private var isHovering = false
+    @State private var isExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -85,17 +86,29 @@ private struct TranscriptCard: View {
                 CopyButton { store.copy(transcript) }
                     .opacity(isHovering ? 1 : 0)
             }
-            Text(transcript.text)
-                .lineLimit(4)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // Selection on truncated text triggers a macOS bug where the full
+            // string renders over neighboring cards, so only enable it expanded.
+            if isExpanded {
+                Text(transcript.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(transcript.text)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(.separator.opacity(isHovering ? 0.6 : 0), lineWidth: 1)
         )
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture {
+            withAnimation(.easeOut(duration: 0.2)) { isExpanded.toggle() }
+        }
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.15)) { isHovering = hovering }
         }
