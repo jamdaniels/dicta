@@ -49,6 +49,7 @@ private struct SettingsForm: View {
 
             Section("Sound") {
                 Toggle("Play sound when recording starts", isOn: $state.playStartSound)
+                    .tint(Color.dictaLavender)
                 LabeledContent("Recording cue") {
                     HStack(spacing: 8) {
                         Picker("Recording cue", selection: cueSelection) {

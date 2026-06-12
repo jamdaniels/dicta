@@ -129,7 +129,7 @@ private struct WordBar: View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(.quaternary)
-                Capsule().fill(.tint)
+                Capsule().fill(Color.dictaLavender)
                     .frame(width: max(6, proxy.size.width * fraction))
             }
         }

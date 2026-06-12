@@ -55,13 +55,13 @@ private struct QuitButton: View {
         Button {
             NSApp.terminate(nil)
         } label: {
-            Label("Quit Dicta", systemImage: "power")
+            Label("Quit", systemImage: "power")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.vertical, 8)
                 .background(
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: 8)
                         .fill(isHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
                 )
                 .contentShape(Rectangle())

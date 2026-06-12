@@ -26,7 +26,23 @@ mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
 cp "$ROOT_DIR/Resources/Info.plist" "$INFO_PLIST"
+cp "$ROOT_DIR/Resources/Dicta.icns" "$APP_RESOURCES/"
 cp "$ROOT_DIR"/Resources/cue-*.wav "$APP_RESOURCES/"
+
+# Compile the asset catalog (app accent color, referenced by NSAccentColorName)
+# into Contents/Resources/Assets.car. actool ships with Xcode, not the Command
+# Line Tools, so fall back to Xcode.app when the CLT is the active toolchain.
+ACTOOL_DEVELOPER_DIR="$(/usr/bin/xcode-select -p)"
+if ! DEVELOPER_DIR="$ACTOOL_DEVELOPER_DIR" xcrun --find actool >/dev/null 2>&1; then
+  ACTOOL_DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+fi
+if ! DEVELOPER_DIR="$ACTOOL_DEVELOPER_DIR" xcrun actool "$ROOT_DIR/Resources/Assets.xcassets" \
+  --compile "$APP_RESOURCES" \
+  --platform macosx \
+  --minimum-deployment-target "$MIN_SYSTEM_VERSION" \
+  >/dev/null 2>&1; then
+  echo "warning: actool failed; app accent color will fall back to the system default" >&2
+fi
 
 RESOURCE_BUNDLE_DIR="$(dirname "$BUILD_BINARY")"
 find "$RESOURCE_BUNDLE_DIR" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$APP_RESOURCES/" \;
