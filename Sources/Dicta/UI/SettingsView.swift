@@ -12,6 +12,7 @@ private struct SettingsForm: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
     @State private var microphones = MicrophoneDevice.allInputDevices()
+    @State private var pendingXAIAPIKey = ""
 
     var body: some View {
         Form {
@@ -70,14 +71,7 @@ private struct SettingsForm: View {
                 .disabled(!state.playStartSound)
             }
 
-            Section {
-                modelRow
-            } header: {
-                Text("Model")
-            } footer: {
-                Text("Transcribes with parakeet-tdt-0.6b-v3 (CoreML), fully locally after a one-time download (~600 MB). No restart needed.")
-                    .foregroundStyle(.secondary)
-            }
+            transcriptionSection
 
             permissionsSection
         }
@@ -135,6 +129,91 @@ private struct SettingsForm: View {
                 SoundPlayer.play(cue)
             }
         )
+    }
+
+    private var providerSelection: Binding<TranscriptionProvider> {
+        Binding(
+            get: { state.transcriptionProvider },
+            set: { state.transcriptionProvider = $0 }
+        )
+    }
+
+    @ViewBuilder private var transcriptionSection: some View {
+        Section {
+            Picker("Provider", selection: providerSelection) {
+                ForEach(TranscriptionProvider.allCases) { provider in
+                    Text(provider.displayName).tag(provider)
+                }
+            }
+            providerDetails
+        } header: {
+            Text("Transcription")
+        } footer: {
+            switch state.transcriptionProvider {
+            case .localParakeet:
+                Text("Parakeet runs locally after a one-time download. Audio stays on this Mac.")
+                    .foregroundStyle(.secondary)
+            case .xai:
+                Text("xAI sends each completed recording to the xAI Speech to Text API for transcription and formatting.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var providerDetails: some View {
+        switch state.transcriptionProvider {
+        case .localParakeet:
+            modelRow
+        case .xai:
+            xaiRows
+        }
+    }
+
+    @ViewBuilder private var xaiRows: some View {
+        LabeledContent("API key") {
+            if state.xaiAPIKeySaved {
+                Button("Remove") {
+                    pendingXAIAPIKey = ""
+                    state.removeXAIAPIKey()
+                }
+            } else {
+                HStack(spacing: 8) {
+                    SecureField("xai-...", text: $pendingXAIAPIKey)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 260)
+                    Button("Save") {
+                        state.saveXAIAPIKey(pendingXAIAPIKey)
+                        if state.xaiAPIKeyError == nil {
+                            pendingXAIAPIKey = ""
+                        }
+                    }
+                    .disabled(pendingXAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Clear") {
+                        pendingXAIAPIKey = ""
+                    }
+                    .disabled(pendingXAIAPIKey.isEmpty)
+                }
+            }
+        }
+        LabeledContent("Status") {
+            if let error = state.xaiAPIKeyError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.yellow)
+            } else if state.xaiAPIKeySaved {
+                Label("API key saved", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Label("API key required", systemImage: "key.fill")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        Picker("Language", selection: $state.xaiLanguageCode) {
+            ForEach(XAILanguages.supported) { language in
+                Text(language.name).tag(language.code)
+            }
+        }
+        Toggle("Format numbers and currencies", isOn: $state.xaiFormatText)
+            .tint(Color.dictaLavender)
     }
 
     @ViewBuilder private var micTestRow: some View {

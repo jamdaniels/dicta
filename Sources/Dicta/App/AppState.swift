@@ -23,6 +23,8 @@ final class AppState: ObservableObject {
     @Published var selectedSection: MainSection = .overview
     @Published var modelState: ModelState = .notDownloaded
     @Published var micTestState: MicTestState = .idle
+    @Published private(set) var xaiAPIKeySaved = false
+    @Published private(set) var xaiAPIKeyError: String?
 
     /// True while the Settings hotkey recorder is capturing a new shortcut;
     /// suspends the global hotkey so pressing keys doesn't start a dictation.
@@ -35,9 +37,22 @@ final class AppState: ObservableObject {
     @AppStorage("selectedMicrophoneUID") var selectedMicrophoneUID: String = ""
     @AppStorage("playStartSound") var playStartSound: Bool = true
     @AppStorage("recordingCue") var recordingCueID: String = RecordingCue.defaultCue.rawValue
+    @AppStorage("transcriptionProvider") private var transcriptionProviderRaw: String = TranscriptionProvider.localParakeet.rawValue
+    @AppStorage("xaiLanguageCode") var xaiLanguageCode: String = "en"
+    @AppStorage("xaiFormatText") var xaiFormatText: Bool = true
 
     var recordingCue: RecordingCue {
         RecordingCue(rawValue: recordingCueID) ?? .defaultCue
+    }
+
+    var transcriptionProvider: TranscriptionProvider {
+        get {
+            TranscriptionProvider(rawValue: transcriptionProviderRaw) ?? .localParakeet
+        }
+        set {
+            transcriptionProviderRaw = newValue.rawValue
+            refreshSelectedProviderState()
+        }
     }
 
     /// Set by DictaApp so non-view code can open the main window.
@@ -47,7 +62,8 @@ final class AppState: ObservableObject {
     let recorder = AudioRecorder()
     let pasteService = PasteService()
     let historyStore: HistoryStore
-    let transcriber: any Transcriber
+    let localTranscriber: any Transcriber
+    let xaiAPIKeyStore: XAIAPIKeyStore
     let eventTap = EventTapMonitor()
     let pillWindow = RecordingPillWindow()
 
@@ -59,8 +75,12 @@ final class AppState: ObservableObject {
     private var pruneTimer: Timer?
     private var startDate: Date?
 
-    init(transcriber: any Transcriber = FluidAudioTranscriber()) {
-        self.transcriber = transcriber
+    init(
+        localTranscriber: any Transcriber = FluidAudioTranscriber(),
+        xaiAPIKeyStore: XAIAPIKeyStore = .standard
+    ) {
+        self.localTranscriber = localTranscriber
+        self.xaiAPIKeyStore = xaiAPIKeyStore
         do {
             historyStore = try HistoryStore()
             try historyStore.prune()
@@ -68,6 +88,7 @@ final class AppState: ObservableObject {
         } catch {
             fatalError("Failed to open history store: \(error)")
         }
+        refreshXAIAPIKeyStatus()
         configureHotkey()
         configureTimers()
         AppNotification.requestAuthorization()
@@ -91,11 +112,15 @@ final class AppState: ObservableObject {
     func startServices() {
         eventTap.start()
         Task {
-            if await transcriber.isModelDownloaded() {
+            guard transcriptionProvider == .localParakeet else {
+                refreshSelectedProviderState()
+                return
+            }
+            if await localTranscriber.isModelDownloaded() {
                 // Warm-load the cached model so the first dictation is instant.
                 modelState = .downloading(progress: nil)
-                await transcriber.prepare()
-                modelState = await transcriber.isModelDownloaded() ? .ready : .notDownloaded
+                await localTranscriber.prepare()
+                modelState = await localTranscriber.isModelDownloaded() ? .ready : .notDownloaded
             } else {
                 modelState = .notDownloaded
             }
@@ -106,11 +131,15 @@ final class AppState: ObservableObject {
     /// `modelState`. Safe to call repeatedly; concurrent calls share one task.
     @discardableResult
     func downloadModel() -> Task<Void, Never> {
+        guard transcriptionProvider == .localParakeet else {
+            refreshSelectedProviderState()
+            return Task {}
+        }
         if let modelDownloadTask { return modelDownloadTask }
         modelState = .downloading(progress: nil)
         let task = Task {
             do {
-                try await transcriber.downloadModel { fraction in
+                try await localTranscriber.downloadModel { fraction in
                     Task { @MainActor [weak self] in
                         guard let self, case .downloading = self.modelState else { return }
                         self.modelState = .downloading(progress: fraction)
@@ -124,6 +153,35 @@ final class AppState: ObservableObject {
         }
         modelDownloadTask = task
         return task
+    }
+
+    func saveXAIAPIKey(_ apiKey: String) {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            xaiAPIKeyError = "Enter an API key before saving"
+            return
+        }
+        do {
+            try xaiAPIKeyStore.save(trimmed)
+            xaiAPIKeySaved = true
+            xaiAPIKeyError = nil
+            refreshSelectedProviderState()
+        } catch {
+            xaiAPIKeyError = "Could not save API key"
+            AppLog.transcription.error("xAI API key save failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    func removeXAIAPIKey() {
+        do {
+            try xaiAPIKeyStore.delete()
+            xaiAPIKeySaved = false
+            xaiAPIKeyError = nil
+            refreshSelectedProviderState()
+        } catch {
+            xaiAPIKeyError = "Could not remove API key"
+            AppLog.transcription.error("xAI API key remove failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     func stopServices() {
@@ -303,12 +361,13 @@ final class AppState: ObservableObject {
         pillWindow.showTranscribing()
 
         Task {
-            // Route a missing model through downloadModel() so Settings shows
-            // the download progress instead of the app silently stalling.
-            if modelState != .ready {
-                await downloadModel().value
-            }
             do {
+                let transcriber = try currentTranscriber()
+                if transcriptionProvider == .localParakeet, modelState != .ready {
+                    // Route a missing model through downloadModel() so Settings shows
+                    // the download progress instead of the app silently stalling.
+                    await downloadModel().value
+                }
                 let text = try await transcriber.transcribe(samples: samples).trimmingCharacters(in: .whitespacesAndNewlines)
                 AppLog.transcription.notice("transcription length=\(text.count, privacy: .public)")
                 await MainActor.run {
@@ -352,7 +411,71 @@ final class AppState: ObservableObject {
         return MicrophoneDevice.defaultInputDeviceID()
     }
 
+    private func refreshXAIAPIKeyStatus() {
+        do {
+            xaiAPIKeySaved = try xaiAPIKeyStore.load()?.isEmpty == false
+            xaiAPIKeyError = nil
+        } catch {
+            xaiAPIKeySaved = false
+            xaiAPIKeyError = "Could not read saved API key"
+            AppLog.transcription.error("xAI API key load failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func refreshSelectedProviderState() {
+        switch transcriptionProvider {
+        case .localParakeet:
+            Task { [weak self] in
+                guard let self else { return }
+                let isDownloaded = await self.localTranscriber.isModelDownloaded()
+                guard self.transcriptionProvider == .localParakeet else { return }
+                self.modelState = isDownloaded ? .ready : .notDownloaded
+            }
+        case .xai:
+            refreshXAIAPIKeyStatus()
+            modelState = xaiAPIKeySaved ? .ready : .notDownloaded
+        }
+    }
+
+    private func currentTranscriber() throws -> any Transcriber {
+        switch transcriptionProvider {
+        case .localParakeet:
+            return localTranscriber
+        case .xai:
+            guard let apiKey = try xaiAPIKeyStore.load(), !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw XAITranscriberError.missingAPIKey
+            }
+            return XAITranscriber(
+                apiKey: apiKey,
+                config: XAITranscriptionConfig(
+                    languageCode: xaiLanguageCode,
+                    formatText: xaiFormatText
+                )
+            )
+        }
+    }
+
     private static func friendlyMessage(for error: Error) -> String {
+        if let xaiError = error as? XAITranscriberError {
+            switch xaiError {
+            case .missingAPIKey:
+                return "Add an xAI API key in Settings"
+            case .rejectedAPIKey:
+                return "xAI API key was rejected"
+            case .rateLimited:
+                return "xAI rate limit or quota reached"
+            case .badRequest:
+                return "xAI request was rejected"
+            case .serverError:
+                return "xAI transcription failed — try again"
+            case .network:
+                return "xAI transcription failed — check your connection"
+            case .invalidResponse:
+                return "xAI returned an invalid response"
+            case .emptyTranscript:
+                return "xAI returned no transcript"
+            }
+        }
         let description = String(describing: error)
         if description.localizedCaseInsensitiveContains("invalidAudioData") {
             return "Recording was too short to transcribe"

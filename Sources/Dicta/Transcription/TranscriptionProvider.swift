@@ -1,0 +1,54 @@
+import Foundation
+
+enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
+    case localParakeet
+    case xai
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .localParakeet:
+            return "Local Parakeet"
+        case .xai:
+            return "xAI"
+        }
+    }
+}
+
+struct XAILanguage: Identifiable, Equatable {
+    let code: String
+    let name: String
+
+    var id: String { code }
+}
+
+enum XAILanguages {
+    static let supported: [XAILanguage] = [
+        XAILanguage(code: "en", name: "English"),
+        XAILanguage(code: "ar", name: "Arabic"),
+        XAILanguage(code: "cs", name: "Czech"),
+        XAILanguage(code: "da", name: "Danish"),
+        XAILanguage(code: "nl", name: "Dutch"),
+        XAILanguage(code: "fil", name: "Filipino"),
+        XAILanguage(code: "fr", name: "French"),
+        XAILanguage(code: "de", name: "German"),
+        XAILanguage(code: "hi", name: "Hindi"),
+        XAILanguage(code: "id", name: "Indonesian"),
+        XAILanguage(code: "it", name: "Italian"),
+        XAILanguage(code: "ja", name: "Japanese"),
+        XAILanguage(code: "ko", name: "Korean"),
+        XAILanguage(code: "mk", name: "Macedonian"),
+        XAILanguage(code: "ms", name: "Malay"),
+        XAILanguage(code: "fa", name: "Persian"),
+        XAILanguage(code: "pl", name: "Polish"),
+        XAILanguage(code: "pt", name: "Portuguese"),
+        XAILanguage(code: "ro", name: "Romanian"),
+        XAILanguage(code: "ru", name: "Russian"),
+        XAILanguage(code: "es", name: "Spanish"),
+        XAILanguage(code: "sv", name: "Swedish"),
+        XAILanguage(code: "th", name: "Thai"),
+        XAILanguage(code: "tr", name: "Turkish"),
+        XAILanguage(code: "vi", name: "Vietnamese")
+    ]
+}
