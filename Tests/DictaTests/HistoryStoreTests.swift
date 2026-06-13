@@ -9,6 +9,18 @@ import Testing
         let recent = try store.fetchRecent()
         #expect(recent.count == 1)
         #expect(recent[0].wordCount == 3)
+        #expect(recent[0].rawText == nil)
+    }
+
+    @Test func insertFetchAndSearchRawText() throws {
+        let store = try HistoryStore(inMemory: true)
+        try store.insert(text: "Clean final text", rawText: "raw filler phrase", durationSec: 1)
+
+        let recent = try store.fetchRecent()
+        #expect(recent.count == 1)
+        #expect(recent[0].text == "Clean final text")
+        #expect(recent[0].rawText == "raw filler phrase")
+        #expect(try store.search(matching: "filler").map(\.text) == ["Clean final text"])
     }
 
     @Test func pruneRemovesOldRows() throws {

@@ -7,13 +7,22 @@ struct Transcript: Codable, FetchableRecord, PersistableRecord, Identifiable, Eq
     var id: Int64?
     var createdAt: Date
     var text: String
+    var rawText: String?
     var wordCount: Int
     var durationSec: Double
 
-    init(id: Int64? = nil, createdAt: Date = Date(), text: String, wordCount: Int? = nil, durationSec: Double) {
+    init(
+        id: Int64? = nil,
+        createdAt: Date = Date(),
+        text: String,
+        rawText: String? = nil,
+        wordCount: Int? = nil,
+        durationSec: Double
+    ) {
         self.id = id
         self.createdAt = createdAt
         self.text = text
+        self.rawText = rawText
         self.wordCount = wordCount ?? Self.countWords(in: text)
         self.durationSec = durationSec
     }

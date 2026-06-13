@@ -40,6 +40,7 @@ final class AppState: ObservableObject {
     @AppStorage("transcriptionProvider") private var transcriptionProviderRaw: String = TranscriptionProvider.localParakeet.rawValue
     @AppStorage("xaiLanguageCode") var xaiLanguageCode: String = "en"
     @AppStorage("xaiFormatText") var xaiFormatText: Bool = true
+    @AppStorage("xaiCleanupLevel") private var xaiCleanupLevelRaw: String = TranscriptionCleanupLevel.none.rawValue
 
     var recordingCue: RecordingCue {
         RecordingCue(rawValue: recordingCueID) ?? .defaultCue
@@ -52,6 +53,15 @@ final class AppState: ObservableObject {
         set {
             transcriptionProviderRaw = newValue.rawValue
             refreshSelectedProviderState()
+        }
+    }
+
+    var xaiCleanupLevel: TranscriptionCleanupLevel {
+        get {
+            TranscriptionCleanupLevel(rawValue: xaiCleanupLevelRaw) ?? .none
+        }
+        set {
+            xaiCleanupLevelRaw = newValue.rawValue
         }
     }
 
@@ -368,12 +378,17 @@ final class AppState: ObservableObject {
                     // the download progress instead of the app silently stalling.
                     await downloadModel().value
                 }
-                let text = try await transcriber.transcribe(samples: samples).trimmingCharacters(in: .whitespacesAndNewlines)
-                AppLog.transcription.notice("transcription length=\(text.count, privacy: .public)")
+                let result = try await transcriber.transcribeResult(samples: samples)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public)")
                 await MainActor.run {
-                    if !text.isEmpty {
-                        pasteService.insert(text)
-                        _ = try? historyStore.insert(text: text, durationSec: duration)
+                    if !result.text.isEmpty {
+                        pasteService.insert(result.text)
+                        _ = try? historyStore.insert(
+                            text: result.text,
+                            rawText: result.rawText?.isEmpty == false ? result.rawText : nil,
+                            durationSec: duration
+                        )
                     }
                     recordingState = .idle
                     pillWindow.hide()
@@ -449,7 +464,8 @@ final class AppState: ObservableObject {
                 apiKey: apiKey,
                 config: XAITranscriptionConfig(
                     languageCode: xaiLanguageCode,
-                    formatText: xaiFormatText
+                    formatText: xaiFormatText,
+                    cleanupLevel: xaiCleanupLevel
                 )
             )
         }

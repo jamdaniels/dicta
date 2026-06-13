@@ -16,6 +16,36 @@ enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum TranscriptionCleanupLevel: String, Codable, CaseIterable, Identifiable {
+    case none
+    case light
+    case readable
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .none:
+            return "None"
+        case .light:
+            return "Light Cleanup"
+        case .readable:
+            return "Readable Rewrite"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .none:
+            return "Paste the speech-to-text result as returned."
+        case .light:
+            return "Fix punctuation, casing, spacing, and obvious slips while preserving wording."
+        case .readable:
+            return "Smooth phrasing into readable prose while preserving meaning."
+        }
+    }
+}
+
 struct XAILanguage: Identifiable, Equatable {
     let code: String
     let name: String

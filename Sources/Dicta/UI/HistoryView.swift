@@ -64,11 +64,34 @@ private struct HistoryList: View {
     }
 }
 
+private enum TranscriptDisplayVersion {
+    case cleanedUp
+    case raw
+}
+
 private struct TranscriptCard: View {
     let transcript: Transcript
     let store: HistoryStore
     @State private var isHovering = false
     @State private var isExpanded = false
+    @State private var displayVersion: TranscriptDisplayVersion = .cleanedUp
+
+    private var hasMultipleVersions: Bool {
+        transcript.rawText?.isEmpty == false
+    }
+
+    private var displayedText: String {
+        switch displayVersion {
+        case .cleanedUp:
+            transcript.text
+        case .raw:
+            transcript.rawText ?? transcript.text
+        }
+    }
+
+    private var displayedWordCount: Int {
+        displayVersion == .cleanedUp ? transcript.wordCount : Transcript.countWords(in: displayedText)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -78,22 +101,25 @@ private struct TranscriptCard: View {
                     .foregroundStyle(.secondary)
                 Text("·")
                     .foregroundStyle(.tertiary)
-                Text("\(transcript.wordCount) words")
+                Text("\(displayedWordCount) words")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
+                if hasMultipleVersions {
+                    TranscriptVersionBadges(selection: $displayVersion)
+                }
                 Spacer()
-                CopyButton { store.copy(transcript) }
+                CopyButton { store.copy(text: displayedText) }
                     .opacity(isHovering ? 1 : 0)
             }
             // Selection on truncated text triggers a macOS bug where the full
             // string renders over neighboring cards, so only enable it expanded.
             if isExpanded {
-                Text(transcript.text)
+                Text(displayedText)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(transcript.text)
+                Text(displayedText)
                     .lineLimit(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -113,8 +139,41 @@ private struct TranscriptCard: View {
             withAnimation(.easeOut(duration: 0.15)) { isHovering = hovering }
         }
         .contextMenu {
-            Button("Copy") { store.copy(transcript) }
+            Button("Copy") { store.copy(text: displayedText) }
         }
+        .onChange(of: hasMultipleVersions) {
+            if !hasMultipleVersions {
+                displayVersion = .cleanedUp
+            }
+        }
+    }
+}
+
+private struct TranscriptVersionBadges: View {
+    @Binding var selection: TranscriptDisplayVersion
+
+    var body: some View {
+        HStack(spacing: 5) {
+            versionButton("clean", version: .cleanedUp)
+            versionButton("raw", version: .raw)
+        }
+    }
+
+    private func versionButton(_ title: String, version: TranscriptDisplayVersion) -> some View {
+        let isSelected = selection == version
+        return Button {
+            selection = version
+        } label: {
+            Text(title)
+                .font(.caption.weight(isSelected ? .medium : .regular))
+                .foregroundStyle(isSelected ? .secondary : .tertiary)
+                .lineLimit(1)
+                .padding(.horizontal, 2)
+                .padding(.vertical, 1)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Show \(title.lowercased()) transcript")
     }
 }
 

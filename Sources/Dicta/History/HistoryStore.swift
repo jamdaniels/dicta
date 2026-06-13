@@ -46,13 +46,18 @@ final class HistoryStore: ObservableObject {
                 table.column("durationSec", .double).notNull()
             }
         }
+        migrator.registerMigration("addRawTextToTranscripts") { db in
+            try db.alter(table: "transcripts") { table in
+                table.add(column: "rawText", .text)
+            }
+        }
         return migrator
     }
 
     @discardableResult
-    func insert(text: String, durationSec: Double, createdAt: Date = Date()) throws -> Transcript {
+    func insert(text: String, rawText: String? = nil, durationSec: Double, createdAt: Date = Date()) throws -> Transcript {
         let inserted = try dbQueue.write { db -> Transcript in
-            let transcript = Transcript(createdAt: createdAt, text: text, durationSec: durationSec)
+            let transcript = Transcript(createdAt: createdAt, text: text, rawText: rawText, durationSec: durationSec)
             try transcript.insert(db)
             return transcript
         }
@@ -90,7 +95,10 @@ final class HistoryStore: ObservableObject {
         try dbQueue.read { db in
             try Transcript.order(Column("createdAt").desc).fetchAll(db)
         }
-        .filter { $0.text.localizedCaseInsensitiveContains(query) }
+        .filter {
+            $0.text.localizedCaseInsensitiveContains(query)
+                || ($0.rawText?.localizedCaseInsensitiveContains(query) ?? false)
+        }
     }
 
     func prune(now: Date = Date(), calendar: Calendar = .current) throws {
@@ -179,7 +187,11 @@ final class HistoryStore: ObservableObject {
     ]
 
     func copy(_ transcript: Transcript) {
+        copy(text: transcript.text)
+    }
+
+    func copy(text: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(transcript.text, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }

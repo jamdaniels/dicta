@@ -75,6 +75,29 @@ import Testing
         }
     }
 
+    @Test func textCleanerRequestUsesGrokWithoutDeprecatedSearchOrReasoning() throws {
+        let request = try XAITextCleaner.makeRequest(
+            apiKey: " test-key\n",
+            endpoint: URL(string: "https://example.test/chat/completions")!,
+            transcript: "hello comma world",
+            level: .light
+        )
+        let json = try jsonObject(from: request.httpBody ?? Data())
+
+        #expect(request.url?.absoluteString == "https://example.test/chat/completions")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+        #expect(json["model"] as? String == "grok-4.3")
+        #expect(json["temperature"] as? Double == 0)
+        #expect(json["reasoning_effort"] as? String == "none")
+        #expect(json["search_parameters"] == nil)
+        #expect(json["tools"] == nil)
+        let messages = json["messages"] as? [[String: String]]
+        #expect(messages?.last?["content"] == "hello comma world")
+        #expect(messages?.first?["content"]?.contains("Remove filler words") == true)
+        #expect(messages?.first?["content"]?.contains("Return only the corrected transcript") == true)
+    }
+
     @Test func successfulResponseReturnsTrimmedTextAndSendsExpectedRequest() async throws {
         let session = makeSession { request in
             #expect(request.url?.absoluteString == "https://example.test/stt")
@@ -92,6 +115,83 @@ import Testing
         let text = try await transcriber.transcribe(samples: [0, 0.1, 0.2])
 
         #expect(text == "hello xAI")
+    }
+
+    @Test func cleanupNoneDoesNotCallChatEndpoint() async throws {
+        let log = RequestLog()
+        let session = makeSession { request in
+            log.append(request.url?.path ?? "")
+            return response(status: 200, body: #"{"text":" raw transcript "}"#, url: request.url)
+        }
+        let transcriber = XAITranscriber(
+            apiKey: "test-key",
+            config: XAITranscriptionConfig(cleanupLevel: .none),
+            endpoint: URL(string: "https://example.test/stt")!,
+            cleanupEndpoint: URL(string: "https://example.test/chat/completions")!,
+            session: session
+        )
+
+        let result = try await transcriber.transcribeResult(samples: [0, 0.1])
+
+        #expect(result.text == "raw transcript")
+        #expect(result.rawText == nil)
+        #expect(log.paths == ["/stt"])
+    }
+
+    @Test func cleanupLightCallsChatEndpointAndReturnsCleanedText() async throws {
+        let log = RequestLog()
+        let session = makeSession { request in
+            log.append(request.url?.path ?? "")
+            if request.url?.path == "/chat/completions" {
+                let json = try jsonObject(from: bodyData(from: request))
+                #expect(json["model"] as? String == "grok-4.3")
+                let messages = json["messages"] as? [[String: String]]
+                #expect(messages?.last?["content"] == "hello comma world")
+                return response(
+                    status: 200,
+                    body: #"{"choices":[{"message":{"content":"Hello, world."}}]}"#,
+                    url: request.url
+                )
+            }
+            return response(status: 200, body: #"{"text":"hello comma world"}"#, url: request.url)
+        }
+        let transcriber = XAITranscriber(
+            apiKey: "test-key",
+            config: XAITranscriptionConfig(cleanupLevel: .light),
+            endpoint: URL(string: "https://example.test/stt")!,
+            cleanupEndpoint: URL(string: "https://example.test/chat/completions")!,
+            session: session
+        )
+
+        let result = try await transcriber.transcribeResult(samples: [0, 0.1])
+
+        #expect(result.text == "Hello, world.")
+        #expect(result.rawText == "hello comma world")
+        #expect(log.paths == ["/stt", "/chat/completions"])
+    }
+
+    @Test func cleanupFailureFallsBackToTranscript() async throws {
+        let log = RequestLog()
+        let session = makeSession { request in
+            log.append(request.url?.path ?? "")
+            if request.url?.path == "/chat/completions" {
+                return response(status: 500, body: #"{"error":"temporary"}"#, url: request.url)
+            }
+            return response(status: 200, body: #"{"text":"raw transcript"}"#, url: request.url)
+        }
+        let transcriber = XAITranscriber(
+            apiKey: "test-key",
+            config: XAITranscriptionConfig(cleanupLevel: .readable),
+            endpoint: URL(string: "https://example.test/stt")!,
+            cleanupEndpoint: URL(string: "https://example.test/chat/completions")!,
+            session: session
+        )
+
+        let result = try await transcriber.transcribeResult(samples: [0, 0.1])
+
+        #expect(result.text == "raw transcript")
+        #expect(result.rawText == nil)
+        #expect(log.paths == ["/stt", "/chat/completions"])
     }
 
     @Test func missingAPIKeyFailsBeforeRequest() async throws {
@@ -189,9 +289,13 @@ import Testing
     }
 
     private func response(status: Int, body: String) -> (HTTPURLResponse, Data) {
+        response(status: status, body: body, url: URL(string: "https://example.test/stt")!)
+    }
+
+    private func response(status: Int, body: String, url: URL?) -> (HTTPURLResponse, Data) {
         (
             HTTPURLResponse(
-                url: URL(string: "https://example.test/stt")!,
+                url: url ?? URL(string: "https://example.test/stt")!,
                 statusCode: status,
                 httpVersion: nil,
                 headerFields: nil
@@ -206,6 +310,45 @@ import Testing
         return Int16(bitPattern: high | low)
     }
 
+    private func jsonObject(from data: Data) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func bodyData(from request: URLRequest) -> Data {
+        if let httpBody = request.httpBody {
+            return httpBody
+        }
+        guard let stream = request.httpBodyStream else {
+            return Data()
+        }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 {
+                break
+            }
+            data.append(contentsOf: buffer.prefix(count))
+        }
+        return data
+    }
+}
+
+private final class RequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+
+    var paths: [String] {
+        lock.withLock { storage }
+    }
+
+    func append(_ path: String) {
+        lock.withLock {
+            storage.append(path)
+        }
+    }
 }
 
 private final class URLProtocolMock: URLProtocol, @unchecked Sendable {

@@ -138,6 +138,13 @@ private struct SettingsForm: View {
         )
     }
 
+    private var cleanupSelection: Binding<TranscriptionCleanupLevel> {
+        Binding(
+            get: { state.xaiCleanupLevel },
+            set: { state.xaiCleanupLevel = $0 }
+        )
+    }
+
     @ViewBuilder private var transcriptionSection: some View {
         Section {
             Picker("Provider", selection: providerSelection) {
@@ -214,6 +221,14 @@ private struct SettingsForm: View {
         }
         Toggle("Format numbers and currencies", isOn: $state.xaiFormatText)
             .tint(Color.dictaLavender)
+        Picker("Cleanup", selection: cleanupSelection) {
+            ForEach(TranscriptionCleanupLevel.allCases) { level in
+                Text(level.displayName).tag(level)
+            }
+        }
+        Text(state.xaiCleanupLevel.description)
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     @ViewBuilder private var micTestRow: some View {
