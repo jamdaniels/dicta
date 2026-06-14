@@ -97,9 +97,9 @@ private final class PillModel: ObservableObject {
 
 private enum PillMetrics {
     static let dotSize: CGFloat = 4
-    static let spacing: CGFloat = 6
+    static let spacing: CGFloat = 4.5
     static let height: CGFloat = 32
-    static let maxBarHeight: CGFloat = 24
+    static let maxBarHeight: CGFloat = 25
     // Visualizer width plus a 13 pt inset per side keeps the capsule hugging
     // the bars instead of floating them in empty space.
     static let visualizerWidth: CGFloat = CGFloat(SpectrumAnalyzer.bandCount) * dotSize
@@ -110,7 +110,12 @@ private enum PillMetrics {
 private struct RecordingPillView: View {
     @ObservedObject fileprivate var model: PillModel
     @State private var levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
-    private let timer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
+    private let attackSpeed: Float = 0.72
+    private let releaseSpeed: Float = 0.3
+    private let transcribingWaveSpeed = 8.0
+    private let transcribingWaveBase = 0.1
+    private let transcribingWaveAmplitude = 0.5
 
     // Analyzer bands come low→high; show them blooming from the center so
     // voice fundamentals drive the middle bars and sibilants the edges.
@@ -168,7 +173,7 @@ private struct RecordingPillView: View {
                 let target = band < targets.count ? targets[band] : 0
                 // Fast attack, slow release keeps the dots lively but lets
                 // them settle back to dots in silence without flicker.
-                let factor: Float = target > levels[index] ? 0.55 : 0.18
+                let factor = target > levels[index] ? attackSpeed : releaseSpeed
                 levels[index] += (target - levels[index]) * factor
                 if levels[index] < 0.02 { levels[index] = 0 }
             }
@@ -176,8 +181,8 @@ private struct RecordingPillView: View {
             // A soft traveling wave signals "working" without audio input.
             let time = Date().timeIntervalSinceReferenceDate
             for index in levels.indices {
-                let wave = (sin(time * 5 - Double(index) * 0.9) + 1) / 2
-                levels[index] = Float(0.12 + wave * 0.3)
+                let wave = (sin(time * transcribingWaveSpeed - Double(index) * 0.9) + 1) / 2
+                levels[index] = Float(transcribingWaveBase + wave * transcribingWaveAmplitude)
             }
         case .message:
             if levels.contains(where: { $0 != 0 }) {
