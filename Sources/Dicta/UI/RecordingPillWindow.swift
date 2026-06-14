@@ -3,9 +3,10 @@ import SwiftUI
 
 @MainActor
 final class RecordingPillWindow {
-    enum Phase {
+    enum Phase: Equatable {
         case recording
         case transcribing
+        case message(String)
     }
 
     private var panel: NSPanel?
@@ -22,15 +23,21 @@ final class RecordingPillWindow {
         present()
     }
 
+    func showMessage(_ message: String) {
+        model.phase = .message(message)
+        present()
+    }
+
     func hide() {
         model.isVisible = false
         panel?.orderOut(nil)
     }
 
     private func present() {
+        let width = width(for: model.phase)
         if panel == nil {
             let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: PillMetrics.width, height: PillMetrics.height),
+                contentRect: NSRect(x: 0, y: 0, width: width, height: PillMetrics.height),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -45,9 +52,29 @@ final class RecordingPillWindow {
             panel.contentView = NSHostingView(rootView: RecordingPillView(model: model))
             self.panel = panel
         }
+        resize(width: width)
         position()
         model.isVisible = true
         panel?.orderFrontRegardless()
+    }
+
+    private func resize(width: CGFloat) {
+        guard let panel else { return }
+        var frame = panel.frame
+        frame.size = NSSize(width: width, height: PillMetrics.height)
+        panel.setFrame(frame, display: true)
+    }
+
+    private func width(for phase: Phase) -> CGFloat {
+        switch phase {
+        case .recording, .transcribing:
+            return PillMetrics.visualizerWidth
+        case let .message(message):
+            let textWidth = ceil((message as NSString).size(withAttributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+            ]).width)
+            return max(PillMetrics.visualizerWidth, textWidth + PillMetrics.messageHorizontalPadding)
+        }
     }
 
     private func position() {
@@ -75,8 +102,9 @@ private enum PillMetrics {
     static let maxBarHeight: CGFloat = 24
     // Visualizer width plus a 13 pt inset per side keeps the capsule hugging
     // the bars instead of floating them in empty space.
-    static let width: CGFloat = CGFloat(SpectrumAnalyzer.bandCount) * dotSize
+    static let visualizerWidth: CGFloat = CGFloat(SpectrumAnalyzer.bandCount) * dotSize
         + CGFloat(SpectrumAnalyzer.bandCount - 1) * spacing + 26
+    static let messageHorizontalPadding: CGFloat = 48
 }
 
 private struct RecordingPillView: View {
@@ -94,15 +122,27 @@ private struct RecordingPillView: View {
     }()
 
     var body: some View {
-        HStack(spacing: PillMetrics.spacing) {
-            ForEach(levels.indices, id: \.self) { index in
-                Capsule()
-                    .fill(model.phase == .recording ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                    .frame(width: PillMetrics.dotSize, height: height(for: index))
+        Group {
+            switch model.phase {
+            case .recording, .transcribing:
+                HStack(spacing: PillMetrics.spacing) {
+                    ForEach(levels.indices, id: \.self) { index in
+                        Capsule()
+                            .fill(model.phase == .recording ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                            .frame(width: PillMetrics.dotSize, height: height(for: index))
+                    }
+                }
+                .frame(width: PillMetrics.visualizerWidth)
+            case let .message(message):
+                Label(message, systemImage: "mic.slash.fill")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 14)
             }
         }
         .frame(maxHeight: .infinity)
-        .frame(width: PillMetrics.width, height: PillMetrics.height)
+        .frame(height: PillMetrics.height)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
         .onReceive(timer) { _ in tick() }
@@ -138,6 +178,10 @@ private struct RecordingPillView: View {
             for index in levels.indices {
                 let wave = (sin(time * 5 - Double(index) * 0.9) + 1) / 2
                 levels[index] = Float(0.12 + wave * 0.3)
+            }
+        case .message:
+            if levels.contains(where: { $0 != 0 }) {
+                levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
             }
         }
     }

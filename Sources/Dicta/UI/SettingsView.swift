@@ -11,7 +11,7 @@ struct SettingsView: View {
 private struct SettingsForm: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
-    @State private var microphones = MicrophoneDevice.allInputDevices()
+    @State private var microphones: [MicrophoneDevice] = []
     @State private var pendingXAIAPIKey = ""
 
     var body: some View {
@@ -39,12 +39,16 @@ private struct SettingsForm: View {
 
             Section("Microphone") {
                 Picker("Input device", selection: $state.selectedMicrophoneUID) {
-                    Text("System Default").tag("")
-                    ForEach(microphones) { device in
-                        Text(device.name).tag(device.uid)
+                    if microphones.isEmpty {
+                        Text("No microphones available").tag("")
+                    } else {
+                        ForEach(microphones) { device in
+                            Text(device.name).tag(device.uid)
+                        }
                     }
                 }
-                .onAppear { microphones = MicrophoneDevice.allInputDevices() }
+                .disabled(microphones.isEmpty)
+                .onAppear { refreshMicrophones() }
                 micTestRow
             }
 
@@ -143,6 +147,11 @@ private struct SettingsForm: View {
             get: { state.xaiCleanupLevel },
             set: { state.xaiCleanupLevel = $0 }
         )
+    }
+
+    private func refreshMicrophones() {
+        state.refreshMicrophoneSelection()
+        microphones = MicrophoneDevice.allInputDevices()
     }
 
     @ViewBuilder private var transcriptionSection: some View {

@@ -13,6 +13,12 @@ struct MicrophoneDevice: Identifiable, Equatable {
         allInputDevices().first { $0.uid == uid }?.id
     }
 
+    static func defaultInputDevice() -> MicrophoneDevice? {
+        guard let defaultID = defaultInputDeviceID() else { return nil }
+        let devices = allInputDevices()
+        return devices.first { $0.id == defaultID } ?? devices.first
+    }
+
     static func defaultInputDeviceID() -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -26,6 +32,14 @@ struct MicrophoneDevice: Identifiable, Equatable {
     }
 
     static func allInputDevices() -> [MicrophoneDevice] {
+        userFacingDevices(from: rawInputDevices())
+    }
+
+    static func userFacingDevices(from devices: [MicrophoneDevice]) -> [MicrophoneDevice] {
+        devices.filter(\.isUserFacing)
+    }
+
+    private static func rawInputDevices() -> [MicrophoneDevice] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -38,8 +52,16 @@ struct MicrophoneDevice: Identifiable, Equatable {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return [] }
         return ids.compactMap { id in
             guard hasInputStreams(id) else { return nil }
-            return MicrophoneDevice(id: id, uid: deviceUID(id) ?? String(id), name: deviceName(id) ?? "Microphone \(id)")
+            let name = humanReadableName(deviceName(id), fallbackID: id)
+            return MicrophoneDevice(id: id, uid: deviceUID(id) ?? String(id), name: name)
         }
+    }
+
+    private static func humanReadableName(_ name: String?, fallbackID id: AudioDeviceID) -> String {
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return "Microphone \(id)"
+        }
+        return trimmed
     }
 
     private static func deviceUID(_ id: AudioDeviceID) -> String? {
@@ -84,5 +106,35 @@ struct MicrophoneDevice: Identifiable, Equatable {
             AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0)
         }
         return status == noErr ? name as String : nil
+    }
+
+    private var isUserFacing: Bool {
+        !Self.isInternalCoreAudioIdentifier(uid) && !Self.isInternalCoreAudioIdentifier(name)
+    }
+
+    private static func isInternalCoreAudioIdentifier(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasPrefix("CADefaultDeviceAggregate-")
+    }
+}
+
+struct MicrophoneSelectionPolicy {
+    let devices: [MicrophoneDevice]
+    let defaultDevice: MicrophoneDevice?
+
+    func repairedSelection(from storedUID: String) -> String {
+        if let selected = devices.first(where: { $0.uid == storedUID }) {
+            return selected.uid
+        }
+        return defaultDevice?.uid ?? ""
+    }
+
+    func selectedDeviceID(for storedUID: String) -> AudioDeviceID? {
+        let repairedUID = repairedSelection(from: storedUID)
+        return devices.first { $0.uid == repairedUID }?.id
+    }
+
+    var canRecord: Bool {
+        !devices.isEmpty && defaultDevice != nil
     }
 }

@@ -99,6 +99,7 @@ final class AppState: ObservableObject {
             fatalError("Failed to open history store: \(error)")
         }
         refreshXAIAPIKeyStatus()
+        refreshMicrophoneSelection()
         configureHotkey()
         configureTimers()
         AppNotification.requestAuthorization()
@@ -120,6 +121,7 @@ final class AppState: ObservableObject {
     }
 
     func startServices() {
+        refreshMicrophoneSelection()
         eventTap.start()
         Task {
             guard transcriptionProvider == .localParakeet else {
@@ -203,6 +205,15 @@ final class AppState: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func refreshMicrophoneSelection() {
+        let devices = MicrophoneDevice.allInputDevices()
+        let policy = MicrophoneSelectionPolicy(
+            devices: devices,
+            defaultDevice: MicrophoneDevice.defaultInputDevice()
+        )
+        selectedMicrophoneUID = policy.repairedSelection(from: selectedMicrophoneUID)
+    }
+
     func cancelRecording() {
         recorder.cancel()
         recordingState = .idle
@@ -283,8 +294,13 @@ final class AppState: ObservableObject {
     /// whole capture path without involving the model.
     func runMicTest() {
         guard !isRecording, micTestTask == nil else { return }
+        guard let deviceID = resolveInputDeviceID() else {
+            micTestState = .failed("No microphone selected")
+            AppLog.recording.error("mic test blocked: no selected microphone")
+            return
+        }
         do {
-            try recorder.start(deviceID: resolveInputDeviceID())
+            try recorder.start(deviceID: deviceID)
         } catch {
             micTestState = .failed("Could not start the microphone")
             AppLog.recording.error("mic test start failed: \(String(describing: error), privacy: .public)")
@@ -325,13 +341,19 @@ final class AppState: ObservableObject {
         }
         do {
             startDate = Date()
-            let deviceID = resolveInputDeviceID()
+            guard let deviceID = resolveInputDeviceID() else {
+                showMissingMicrophone()
+                return
+            }
             do {
                 try recorder.start(deviceID: deviceID)
-            } catch AudioRecorder.RecorderError.deviceSelectionFailed where deviceID != nil {
-                // The saved microphone is gone (unplugged?); fall back to the
-                // system default instead of failing the dictation.
-                try recorder.start(deviceID: MicrophoneDevice.defaultInputDeviceID())
+            } catch AudioRecorder.RecorderError.deviceSelectionFailed {
+                guard let fallback = MicrophoneDevice.defaultInputDevice() else {
+                    showMissingMicrophone()
+                    return
+                }
+                selectedMicrophoneUID = fallback.uid
+                try recorder.start(deviceID: fallback.id)
             }
             recordingState = .recording(startedAt: startDate ?? Date())
             pillWindow.showRecording(bandsProvider: { [weak self] in self?.recorder.bandLevels ?? [] })
@@ -417,13 +439,32 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Resolves the stored microphone UID to a current device ID, falling
-    /// back to the system default input when unset or unplugged.
-    private func resolveInputDeviceID() -> AudioDeviceID? {
-        if !selectedMicrophoneUID.isEmpty, let id = MicrophoneDevice.deviceID(forUID: selectedMicrophoneUID) {
-            return id
+    private func showMissingMicrophone() {
+        let message = "No mic selected"
+        selectedSection = .settings
+        recordingState = .failed(message)
+        pillWindow.showMessage(message)
+        AppLog.recording.error("recording blocked: no selected microphone")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, case .failed(message) = self.recordingState else { return }
+            self.recordingState = .idle
+            self.pillWindow.hide()
         }
-        return MicrophoneDevice.defaultInputDeviceID()
+    }
+
+    /// Resolves the stored microphone UID to a current device ID. If the
+    /// selected UID is empty or gone, repair it to the default device when one
+    /// is available; otherwise return nil so recording can be blocked clearly.
+    private func resolveInputDeviceID() -> AudioDeviceID? {
+        let devices = MicrophoneDevice.allInputDevices()
+        let policy = MicrophoneSelectionPolicy(
+            devices: devices,
+            defaultDevice: MicrophoneDevice.defaultInputDevice()
+        )
+        selectedMicrophoneUID = policy.repairedSelection(from: selectedMicrophoneUID)
+        guard !selectedMicrophoneUID.isEmpty else { return nil }
+        return policy.selectedDeviceID(for: selectedMicrophoneUID)
     }
 
     private func refreshXAIAPIKeyStatus() {
