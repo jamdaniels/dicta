@@ -147,6 +147,11 @@ final class AppState: ObservableObject {
             refreshSelectedProviderState()
             return Task {}
         }
+        return startLocalModelDownload()
+    }
+
+    @discardableResult
+    private func startLocalModelDownload() -> Task<Void, Never> {
         if let modelDownloadTask { return modelDownloadTask }
         modelState = .downloading(progress: nil)
         let task = Task {
@@ -394,14 +399,7 @@ final class AppState: ObservableObject {
 
         Task {
             do {
-                let transcriber = try currentTranscriber()
-                if transcriptionProvider == .localParakeet, modelState != .ready {
-                    // Route a missing model through downloadModel() so Settings shows
-                    // the download progress instead of the app silently stalling.
-                    await downloadModel().value
-                }
-                let result = try await transcriber.transcribeResult(samples: samples)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let result = try await transcribeWithSelectedProvider(samples: samples)
                 AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public)")
                 await MainActor.run {
                     if !result.text.isEmpty {
@@ -423,6 +421,33 @@ final class AppState: ObservableObject {
                 }
             }
         }
+    }
+
+    private func transcribeWithSelectedProvider(samples: [Float]) async throws -> TranscriptionResult {
+        switch transcriptionProvider {
+        case .localParakeet:
+            return try await transcribeWithLocalParakeet(samples: samples)
+        case .xai:
+            do {
+                return try await currentTranscriber()
+                    .transcribeResult(samples: samples)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch {
+                AppLog.transcription.error("xAI transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
+                return try await transcribeWithLocalParakeet(samples: samples)
+            }
+        }
+    }
+
+    private func transcribeWithLocalParakeet(samples: [Float]) async throws -> TranscriptionResult {
+        let isModelDownloaded = await localTranscriber.isModelDownloaded()
+        if modelState != .ready || !isModelDownloaded {
+            // Route a missing model through the shared download task so Settings
+            // shows progress instead of the app silently stalling.
+            await startLocalModelDownload().value
+        }
+        return try await localTranscriber.transcribeResult(samples: samples)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func fail(with error: Error) {

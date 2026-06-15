@@ -108,6 +108,7 @@ import Testing
         }
         let transcriber = XAITranscriber(
             apiKey: "test-key",
+            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
             endpoint: URL(string: "https://example.test/stt")!,
             session: session
         )
@@ -115,6 +116,28 @@ import Testing
         let text = try await transcriber.transcribe(samples: [0, 0.1, 0.2])
 
         #expect(text == "hello xAI")
+    }
+
+    @Test func transientFailuresAreRetriedBeforeSuccess() async throws {
+        let log = RequestLog()
+        let session = makeSession { request in
+            log.append(request.url?.path ?? "")
+            if log.paths.count < 3 {
+                return response(status: 500, body: #"{"error":"temporary"}"#, url: request.url)
+            }
+            return response(status: 200, body: #"{"text":" recovered transcript "}"#, url: request.url)
+        }
+        let transcriber = XAITranscriber(
+            apiKey: "test-key",
+            config: XAITranscriptionConfig(maxRetryCount: 2, retryDelayNanoseconds: 0),
+            endpoint: URL(string: "https://example.test/stt")!,
+            session: session
+        )
+
+        let text = try await transcriber.transcribe(samples: [0, 0.1])
+
+        #expect(text == "recovered transcript")
+        #expect(log.paths == ["/stt", "/stt", "/stt"])
     }
 
     @Test func cleanupNoneDoesNotCallChatEndpoint() async throws {
@@ -227,6 +250,7 @@ import Testing
         }
         let transcriber = XAITranscriber(
             apiKey: "test-key",
+            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
             endpoint: URL(string: "https://example.test/stt")!,
             session: session
         )
@@ -246,6 +270,7 @@ import Testing
         }
         let transcriber = XAITranscriber(
             apiKey: "test-key",
+            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
             endpoint: URL(string: "https://example.test/stt")!,
             session: session
         )
@@ -265,6 +290,7 @@ import Testing
         }
         let transcriber = XAITranscriber(
             apiKey: "test-key",
+            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
             endpoint: URL(string: "https://example.test/stt")!,
             session: session
         )

@@ -4,6 +4,8 @@ struct XAITranscriptionConfig: Sendable, Equatable {
     var languageCode = "en"
     var formatText = true
     var cleanupLevel: TranscriptionCleanupLevel = .none
+    var maxRetryCount = 2
+    var retryDelayNanoseconds: UInt64 = 300_000_000
 }
 
 enum XAITranscriberError: Error {
@@ -97,6 +99,21 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
             samples: samples
         )
 
+        for attempt in 0...config.maxRetryCount {
+            do {
+                return try await performTranscriptionRequest(request)
+            } catch let error as XAITranscriberError where error.isRetryable && attempt < config.maxRetryCount {
+                AppLog.transcription.error("xAI transcription attempt \(attempt + 1, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+                if config.retryDelayNanoseconds > 0 {
+                    try await Task.sleep(nanoseconds: config.retryDelayNanoseconds)
+                }
+            }
+        }
+
+        throw XAITranscriberError.invalidResponse
+    }
+
+    private func performTranscriptionRequest(_ request: URLRequest) async throws -> TranscriptionResult {
         let data: Data
         let response: URLResponse
         do {
@@ -111,9 +128,14 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
 
         switch http.statusCode {
         case 200..<300:
-            let text = try JSONDecoder().decode(Response.self, from: data)
-                .text
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let text: String
+            do {
+                text = try JSONDecoder().decode(Response.self, from: data)
+                    .text
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch {
+                throw XAITranscriberError.invalidResponse
+            }
             guard !text.isEmpty else {
                 throw XAITranscriberError.emptyTranscript
             }
@@ -176,6 +198,17 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
         } catch {
             AppLog.transcription.error("xAI cleanup failed: \(String(describing: error), privacy: .public)")
             return TranscriptionResult(text: text)
+        }
+    }
+}
+
+private extension XAITranscriberError {
+    var isRetryable: Bool {
+        switch self {
+        case .network, .rateLimited, .serverError, .invalidResponse:
+            return true
+        case .missingAPIKey, .rejectedAPIKey, .badRequest, .emptyTranscript:
+            return false
         }
     }
 }
