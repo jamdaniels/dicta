@@ -12,12 +12,18 @@ private struct SettingsForm: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
     @State private var microphones: [MicrophoneDevice] = []
-    @State private var pendingXAIAPIKey = ""
+    @State private var showingAPIKeySheet = false
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Shortcut") {
+                // A plain centered HStack instead of LabeledContent: the latter
+                // aligns its label to the content's first text baseline, which
+                // the keycap's vertical padding pushes down, leaving "Shortcut"
+                // visually un-centered against the controls.
+                HStack {
+                    Text("Shortcut")
+                    Spacer(minLength: 12)
                     HotkeyRecorderField()
                 }
                 if state.hotkeySpec == .fn {
@@ -80,6 +86,9 @@ private struct SettingsForm: View {
             permissionsSection
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showingAPIKeySheet) {
+            XAIAPIKeySheet(state: state)
+        }
     }
 
     private var allPermissionsGranted: Bool {
@@ -187,27 +196,12 @@ private struct SettingsForm: View {
 
     @ViewBuilder private var xaiRows: some View {
         LabeledContent("API key") {
-            if state.xaiAPIKeySaved {
-                Button("Remove") {
-                    pendingXAIAPIKey = ""
-                    state.removeXAIAPIKey()
-                }
-            } else {
-                HStack(spacing: 8) {
-                    SecureField("xai-...", text: $pendingXAIAPIKey)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 260)
-                    Button("Save") {
-                        state.saveXAIAPIKey(pendingXAIAPIKey)
-                        if state.xaiAPIKeyError == nil {
-                            pendingXAIAPIKey = ""
-                        }
-                    }
-                    .disabled(pendingXAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Clear") {
-                        pendingXAIAPIKey = ""
-                    }
-                    .disabled(pendingXAIAPIKey.isEmpty)
+            HStack(spacing: 8) {
+                if state.xaiAPIKeySaved {
+                    Button("Change…") { showingAPIKeySheet = true }
+                    Button("Remove") { state.removeXAIAPIKey() }
+                } else {
+                    Button("Set Key…") { showingAPIKeySheet = true }
                 }
             }
         }
@@ -297,17 +291,22 @@ private struct SettingsForm: View {
         case let .downloading(progress):
             LabeledContent("Status") {
                 HStack(spacing: 10) {
-                    if let progress {
+                    // Always show a spinning indicator so the row keeps moving
+                    // even while the download fraction sits flat between large
+                    // model files or during the final load phase (which reports
+                    // no progress) — otherwise the UI looks stuck.
+                    ProgressView()
+                        .controlSize(.small)
+                    if let progress, progress < 1 {
                         ProgressView(value: progress)
                             .progressViewStyle(.linear)
-                            .frame(width: 140)
+                            .frame(width: 120)
+                            .animation(.easeInOut, value: progress)
                         Text(progress, format: .percent.precision(.fractionLength(0)))
                             .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
                     } else {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Preparing…")
+                        Text(progress == nil ? "Preparing…" : "Finishing setup…")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -351,6 +350,63 @@ private struct SettingsForm: View {
             }
         } label: {
             Text(title)
+        }
+    }
+}
+
+/// A focused modal for entering the xAI API key. The key is masked while typing
+/// and persisted to the Keychain through AppState on save.
+private struct XAIAPIKeySheet: View {
+    @ObservedObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var apiKey = ""
+    @State private var errorMessage: String?
+
+    private var trimmedKey: String {
+        apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(state.xaiAPIKeySaved ? "Change xAI API Key" : "Set xAI API Key")
+                    .font(.headline)
+                Text("Stored securely in your macOS Keychain. It never leaves this Mac except to call the xAI API.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SecureField("xai-...", text: $apiKey)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(save)
+
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(trimmedKey.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+    }
+
+    private func save() {
+        guard !trimmedKey.isEmpty else { return }
+        state.saveXAIAPIKey(trimmedKey)
+        if let error = state.xaiAPIKeyError {
+            errorMessage = error
+        } else {
+            dismiss()
         }
     }
 }

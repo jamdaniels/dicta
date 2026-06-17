@@ -79,8 +79,10 @@ private struct OverviewContent: View {
         switch state.modelState {
         case .ready:
             EmptyView()
-        case .downloading:
-            NoticeCard(message: "Preparing the transcription model…", systemImage: "arrow.down.circle.dotted", tint: .secondary)
+        case let .downloading(progress):
+            let message = progress.flatMap { $0 < 1 ? "Downloading the transcription model… \(Int(($0 * 100).rounded()))%" : nil }
+                ?? "Preparing the transcription model…"
+            NoticeCard(message: message, systemImage: "arrow.down.circle.dotted", tint: .secondary, showsActivity: true)
         case .notDownloaded:
             NoticeCard(message: "The transcription model isn't downloaded yet.", systemImage: "arrow.down.circle", tint: .orange) {
                 state.selectedSection = .settings
@@ -142,21 +144,37 @@ private struct NoticeCard: View {
     let message: String
     let systemImage: String
     let tint: Color
-    var openSettings: (() -> Void)?
+    var showsActivity = false
+    var actionTitle = "Open Settings"
+    var action: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .foregroundStyle(tint)
-            Text(message)
-            if let openSettings {
-                Button("Open Settings", action: openSettings)
-                    .buttonStyle(.link)
+        HStack(spacing: 12) {
+            if showsActivity {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: systemImage)
+                    .font(.title3)
+                    .foregroundStyle(tint)
             }
-            Spacer(minLength: 0)
+            Text(message)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            if let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.borderedProminent)
+                    .tint(tint)
+            }
         }
-        .font(.callout)
-        .cardStyle()
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(tint.opacity(0.35), lineWidth: 1)
+        )
     }
 }
 
