@@ -31,4 +31,10 @@ import Testing
             #expect(decoded == value)
         }
     }
+
+    @Test func normalizationRemovesDuplicatesLimitsCountAndKeepsDefault() {
+        #expect(HotkeySpec.normalized([]) == [.fn])
+        #expect(HotkeySpec.normalized([.fn, .fn, .key(49)]) == [.fn, .key(49)])
+        #expect(HotkeySpec.normalized([.fn, .key(49), .key(36)]) == [.fn, .key(49)])
+    }
 }

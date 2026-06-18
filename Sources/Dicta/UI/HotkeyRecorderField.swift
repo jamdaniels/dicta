@@ -1,20 +1,56 @@
 import AppKit
 import SwiftUI
 
-/// A click-to-record shortcut field: shows the current hotkey as a keycap,
-/// and on click captures the next key combination (or the Fn key) pressed.
+/// A click-to-record shortcut keycap: shows one bound hotkey, and on click
+/// captures the next key combination (or the Fn key) pressed. A `nil` spec is a
+/// brand-new slot that starts capturing immediately.
 struct HotkeyRecorderField: View {
     @EnvironmentObject private var state: AppState
+
+    /// The hotkey this field shows, or nil for an uncommitted new slot.
+    let spec: HotkeySpec?
+    /// Whether the remove (✕) affordance is offered.
+    var canRemove = false
+    /// Begin capturing as soon as the field appears (used by the "+" slot).
+    var autoStart = false
+    let onCapture: (HotkeySpec) -> Void
+    var onRemove: () -> Void = {}
+
     @State private var isRecording = false
     @State private var monitor: Any?
     @State private var pendingModifierKeyCode: UInt16?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(isRecording ? "Press a key or combination…" : state.hotkeySpec.displayName)
+        HStack(spacing: 6) {
+            keycap
+            if isRecording {
+                Text("Esc to cancel")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            } else if canRemove {
+                Button {
+                    onRemove()
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Remove this hotkey")
+                .accessibilityLabel("Remove shortcut \(spec?.displayName ?? "")")
+            }
+        }
+        .onAppear { if autoStart { startRecording() } }
+        .onDisappear { stopRecording() }
+    }
+
+    private var keycap: some View {
+        Button {
+            isRecording ? stopRecording() : startRecording()
+        } label: {
+            Text(label)
                 .textSelection(.disabled)
                 .font(.system(.body, design: .rounded).weight(.medium))
-                .foregroundStyle(isRecording ? .secondary : .primary)
+                .foregroundStyle(isRecording || spec == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .background(
@@ -26,23 +62,21 @@ struct HotkeyRecorderField: View {
                         .strokeBorder(isRecording ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator), lineWidth: 1)
                 )
                 .contentShape(Rectangle())
-                .onTapGesture { isRecording ? stopRecording() : startRecording() }
-
-            Button(isRecording ? "Cancel" : "Change") {
-                isRecording ? stopRecording() : startRecording()
-            }
-
-            if isRecording {
-                Text("Esc to cancel")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
         }
-        .onDisappear { stopRecording() }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isRecording ? "Cancel shortcut recording" : "Change shortcut \(spec?.displayName ?? "")")
+        .help(isRecording ? "Cancel shortcut recording" : "Click to record a different shortcut")
+    }
+
+    private var label: String {
+        if isRecording { return "Press a key or combination…" }
+        if let spec { return spec.displayName }
+        return "Set a shortcut…"
     }
 
     private func startRecording() {
-        guard monitor == nil else { return }
+        // Don't start a second capture while another field is already recording.
+        guard monitor == nil, !state.isCapturingHotkey else { return }
         isRecording = true
         state.isCapturingHotkey = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
@@ -51,11 +85,27 @@ struct HotkeyRecorderField: View {
     }
 
     private func stopRecording() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        // Only the field that owns the local monitor may end global capture.
+        // Other fields also receive onDisappear and must not unsuspend the tap.
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        let wasRecording = isRecording
         isRecording = false
         pendingModifierKeyCode = nil
         state.isCapturingHotkey = false
+        // A new slot that never captured anything should disappear on cancel.
+        if wasRecording, spec == nil { onRemove() }
+    }
+
+    private func commit(_ newSpec: HotkeySpec) {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        isRecording = false
+        pendingModifierKeyCode = nil
+        state.isCapturingHotkey = false
+        onCapture(newSpec)
     }
 
     /// Returns true when the event was consumed by the recorder.
@@ -72,9 +122,8 @@ struct HotkeyRecorderField: View {
             if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
             if event.modifierFlags.contains(.control) { modifiers.insert(.control) }
             if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
-            if let spec = try? HotkeySpec(modifiers: modifiers, keyCode: event.keyCode) {
-                state.hotkeySpec = spec
-                stopRecording()
+            if let newSpec = try? HotkeySpec(modifiers: modifiers, keyCode: event.keyCode) {
+                commit(newSpec)
             }
             return true
         case .flagsChanged:
@@ -85,8 +134,7 @@ struct HotkeyRecorderField: View {
                 return true
             }
             if let pending = pendingModifierKeyCode, pending == event.keyCode {
-                state.hotkeySpec = pending == HotkeySpec.fnKeyCode ? .fn : .modifierKey(pending)
-                stopRecording()
+                commit(pending == HotkeySpec.fnKeyCode ? .fn : .modifierKey(pending))
                 return true
             }
             pendingModifierKeyCode = nil

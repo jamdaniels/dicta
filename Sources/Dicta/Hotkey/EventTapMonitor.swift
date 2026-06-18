@@ -8,22 +8,31 @@ final class EventTapMonitor {
 
     /// While true, events pass through without triggering the hotkey
     /// (used while Settings is capturing a new shortcut).
-    var isSuspended = false
-
-    private var spec: HotkeySpec
-    private var eventTap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
-    private var fnWasDown = false
-    private var keyIsDown = false
-
-    init(spec: HotkeySpec = .defaultHotkey) {
-        self.spec = spec
+    var isSuspended = false {
+        didSet {
+            // If capture begins while a shortcut is held, its physical release
+            // is intentionally passed through. End our logical press now so it
+            // cannot remain stuck after capture finishes.
+            if isSuspended, !oldValue {
+                releaseActiveHotkey()
+            }
+        }
     }
 
-    func update(spec: HotkeySpec) {
-        self.spec = spec
-        fnWasDown = false
-        keyIsDown = false
+    private var specs: [HotkeySpec]
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
+    /// The hotkey currently held down, if any. Only this hotkey's release
+    /// fires `onHotkeyUp`, so binding several hotkeys never crosses wires.
+    private var activeSpec: HotkeySpec?
+
+    init(specs: [HotkeySpec] = [.defaultHotkey]) {
+        self.specs = HotkeySpec.normalized(specs)
+    }
+
+    func update(specs: [HotkeySpec]) {
+        releaseActiveHotkey()
+        self.specs = HotkeySpec.normalized(specs)
     }
 
     func start() {
@@ -59,10 +68,11 @@ final class EventTapMonitor {
         }
         self.eventTap = nil
         self.runLoopSource = nil
+        activeSpec = nil
     }
 
     private func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout, let eventTap {
+        if (type == .tapDisabledByTimeout || type == .tapDisabledByUserInput), let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: true)
             return Unmanaged.passUnretained(event)
         }
@@ -81,12 +91,13 @@ final class EventTapMonitor {
             }
             // While the hotkey is held, swallow autorepeat events so they
             // neither retrigger the engine nor type into the focused app.
-            if keyIsDown, keyCode == spec.keyCode {
+            if let activeSpec, keyCode == activeSpec.keyCode {
                 return nil
             }
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-            if !isRepeat, spec.matches(keyCode: keyCode, flags: event.flags) {
-                keyIsDown = true
+            if activeSpec == nil, !isRepeat,
+               let match = specs.first(where: { $0.matches(keyCode: keyCode, flags: event.flags) }) {
+                activeSpec = match
                 onHotkeyDown?()
                 return nil
             }
@@ -94,8 +105,8 @@ final class EventTapMonitor {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             // Match the key code alone: modifiers are often released before
             // the key itself, so flags may no longer match the spec here.
-            if keyIsDown, keyCode == spec.keyCode {
-                keyIsDown = false
+            if let activeSpec, keyCode == activeSpec.keyCode {
+                self.activeSpec = nil
                 onHotkeyUp?()
                 return nil
             }
@@ -106,23 +117,40 @@ final class EventTapMonitor {
     }
 
     private func handleFlags(_ event: CGEvent) {
-        let isDown: Bool
-        switch spec {
-        case .fn:
-            isDown = event.flags.contains(.maskSecondaryFn)
-        case let .modifierKey(code):
-            guard UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == code,
-                  let bit = HotkeySpec.modifierKeyFlagBits[code] else { return }
-            isDown = event.flags.rawValue & bit != 0
-        default:
+        // A modifier-only hotkey is already held: only its own release ends the
+        // session. Events from other modifiers aren't relevant to it.
+        if let activeSpec {
+            if let isDown = modifierDown(for: activeSpec, event: event), !isDown {
+                self.activeSpec = nil
+                onHotkeyUp?()
+            }
             return
         }
-        if isDown && !fnWasDown {
-            fnWasDown = true
+        for spec in specs where modifierDown(for: spec, event: event) == true {
+            activeSpec = spec
             onHotkeyDown?()
-        } else if !isDown && fnWasDown {
-            fnWasDown = false
-            onHotkeyUp?()
+            return
         }
+    }
+
+    /// Whether `spec` (a modifier-only hotkey) is currently held, given this
+    /// flagsChanged event, or nil if the event doesn't bear on `spec`.
+    private func modifierDown(for spec: HotkeySpec, event: CGEvent) -> Bool? {
+        switch spec {
+        case .fn:
+            return event.flags.contains(.maskSecondaryFn)
+        case let .modifierKey(code):
+            guard UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == code,
+                  let bit = HotkeySpec.modifierKeyFlagBits[code] else { return nil }
+            return event.flags.rawValue & bit != 0
+        default:
+            return nil
+        }
+    }
+
+    private func releaseActiveHotkey() {
+        guard activeSpec != nil else { return }
+        activeSpec = nil
+        onHotkeyUp?()
     }
 }

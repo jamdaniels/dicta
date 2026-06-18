@@ -9,4 +9,10 @@ import Testing
     @Test func secureInputCopiesOnly() {
         #expect(PastePolicy().decision(isSecureInputEnabled: true).action == .copyOnlySecureInput)
     }
+
+    @Test func restoreOnlyWhenClipboardStillContainsTranscript() {
+        let policy = PastePolicy()
+        #expect(policy.shouldRestorePasteboard(expectedChangeCount: 12, currentChangeCount: 12))
+        #expect(!policy.shouldRestorePasteboard(expectedChangeCount: 12, currentChangeCount: 13))
+    }
 }

@@ -30,7 +30,7 @@ private struct OverviewContent: View {
                     StatCard(title: "Speaking Speed", value: "\(stats.averageWordsPerMinute)", unit: "wpm")
                 }
 
-                Text("Hold \(state.hotkeySpec.displayName) to dictate, or double-press for hands-free. Press Esc to cancel.")
+                Text("Hold \(hotkeyList) to dictate, or double-press for hands-free. Press Esc to cancel.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
@@ -39,6 +39,14 @@ private struct OverviewContent: View {
         }
         .task { refresh() }
         .onChange(of: store.recent) { refresh() }
+    }
+
+    /// Bound hotkeys joined for prose, e.g. "Fn / Globe or Right ⌃".
+    private var hotkeyList: String {
+        let names = state.hotkeySpecs.map(\.displayName)
+        guard let last = names.last else { return "" }
+        if names.count == 1 { return last }
+        return names.dropLast().joined(separator: ", ") + " or " + last
     }
 
     private var topWordsCard: some View {

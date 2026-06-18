@@ -31,7 +31,7 @@ final class AppState: ObservableObject {
     @Published var isCapturingHotkey = false {
         didSet { eventTap.isSuspended = isCapturingHotkey }
     }
-    @AppStorage("hotkeySpecData") private var hotkeySpecData: Data = try! JSONEncoder().encode(HotkeySpec.defaultHotkey)
+    @AppStorage("hotkeySpecsData") private var hotkeySpecsData: Data = try! JSONEncoder().encode([HotkeySpec.defaultHotkey])
     // Stored by UID, not AudioDeviceID: device IDs are transient and change
     // across reboots/replugs, which silently rebinds to the wrong device.
     @AppStorage("selectedMicrophoneUID") var selectedMicrophoneUID: String = ""
@@ -100,19 +100,62 @@ final class AppState: ObservableObject {
         }
         refreshXAIAPIKeyStatus()
         refreshMicrophoneSelection()
+        migrateLegacyHotkeyIfNeeded()
         configureHotkey()
         configureTimers()
         AppNotification.requestAuthorization()
     }
 
-    var hotkeySpec: HotkeySpec {
+    /// All bound hotkeys. Always non-empty: clearing the last one falls back to
+    /// the default so dictation can never become unreachable.
+    var hotkeySpecs: [HotkeySpec] {
         get {
-            (try? JSONDecoder().decode(HotkeySpec.self, from: hotkeySpecData)) ?? .defaultHotkey
+            HotkeySpec.normalized(
+                (try? JSONDecoder().decode([HotkeySpec].self, from: hotkeySpecsData)) ?? []
+            )
         }
         set {
-            hotkeySpecData = (try? JSONEncoder().encode(newValue)) ?? hotkeySpecData
-            eventTap.update(spec: newValue)
+            let specs = HotkeySpec.normalized(newValue)
+            guard let encoded = try? JSONEncoder().encode(specs) else { return }
+            hotkeySpecsData = encoded
+            eventTap.update(specs: specs)
+            objectWillChange.send()
         }
+    }
+
+    /// Replaces the hotkey at `index`, ignoring duplicates of an existing one.
+    func setHotkey(_ spec: HotkeySpec, at index: Int) {
+        var specs = hotkeySpecs
+        guard specs.indices.contains(index) else { return }
+        guard !specs.enumerated().contains(where: { $0.offset != index && $0.element == spec }) else { return }
+        specs[index] = spec
+        hotkeySpecs = specs
+    }
+
+    /// Adds an additional hotkey, ignoring one already bound.
+    func addHotkey(_ spec: HotkeySpec) {
+        var specs = hotkeySpecs
+        guard !specs.contains(spec) else { return }
+        specs.append(spec)
+        hotkeySpecs = specs
+    }
+
+    func removeHotkey(at index: Int) {
+        var specs = hotkeySpecs
+        guard specs.indices.contains(index) else { return }
+        specs.remove(at: index)
+        hotkeySpecs = specs
+    }
+
+    /// One-time move from the old single-hotkey key to the array form, so an
+    /// existing user keeps the shortcut they had configured.
+    private func migrateLegacyHotkeyIfNeeded() {
+        let defaults = UserDefaults.standard
+        guard defaults.data(forKey: "hotkeySpecsData") == nil,
+              let legacy = defaults.data(forKey: "hotkeySpecData"),
+              let spec = try? JSONDecoder().decode(HotkeySpec.self, from: legacy) else { return }
+        hotkeySpecs = [spec]
+        defaults.removeObject(forKey: "hotkeySpecData")
     }
 
     var isRecording: Bool {
@@ -227,7 +270,7 @@ final class AppState: ObservableObject {
     }
 
     private func configureHotkey() {
-        eventTap.update(spec: hotkeySpec)
+        eventTap.update(specs: hotkeySpecs)
         eventTap.onHotkeyDown = { [weak self] in Task { @MainActor in self?.handleKeyDown() } }
         eventTap.onHotkeyUp = { [weak self] in Task { @MainActor in self?.handleKeyUp() } }
         eventTap.onEscape = { [weak self] in Task { @MainActor in self?.handleEscape() } }
@@ -337,6 +380,11 @@ final class AppState: ObservableObject {
     }
 
     private func startRecording() {
+        // Never let a new recording overlap the completion handler of the
+        // previous transcription: that handler hides the pill and returns the
+        // shared state to idle when it finishes.
+        guard !isRecording else { return }
+        if case .transcribing = recordingState { return }
         cancelMicTest()
         permissions.refresh()
         guard permissions.microphone == .granted, permissions.accessibility == .granted, permissions.inputMonitoring == .granted else {

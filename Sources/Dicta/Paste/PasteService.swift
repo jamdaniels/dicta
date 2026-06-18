@@ -15,6 +15,10 @@ struct PastePolicy {
     func decision(isSecureInputEnabled: Bool) -> PasteDecision {
         PasteDecision(action: isSecureInputEnabled ? .copyOnlySecureInput : .pasteAndRestore)
     }
+
+    func shouldRestorePasteboard(expectedChangeCount: Int, currentChangeCount: Int) -> Bool {
+        expectedChangeCount == currentChangeCount
+    }
 }
 
 final class PasteService {
@@ -32,8 +36,16 @@ final class PasteService {
             let snapshot = PasteboardSnapshot.capture()
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+            let transcriptChangeCount = NSPasteboard.general.changeCount
             synthesizePaste()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [policy] in
+                guard policy.shouldRestorePasteboard(
+                    expectedChangeCount: transcriptChangeCount,
+                    currentChangeCount: NSPasteboard.general.changeCount
+                ) else {
+                    AppLog.paste.info("pasteboard changed before restore; preserving newer contents")
+                    return
+                }
                 snapshot.restore()
             }
             AppLog.paste.info("paste inserted")

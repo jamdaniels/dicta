@@ -24,9 +24,9 @@ private struct SettingsForm: View {
                 HStack {
                     Text("Shortcut")
                     Spacer(minLength: 12)
-                    HotkeyRecorderField()
+                    HotkeyListEditor(state: state)
                 }
-                if state.hotkeySpec == .fn {
+                if state.hotkeySpecs.contains(.fn) {
                     LabeledContent {
                         Button("Open Keyboard Settings…") {
                             permissions.openKeyboardSettings()
@@ -39,7 +39,7 @@ private struct SettingsForm: View {
             } header: {
                 Text("Hotkey")
             } footer: {
-                Text("Hold the shortcut to dictate, or double-press for hands-free.")
+                Text("Hold a shortcut to dictate, or double-press for hands-free. Use + to bind more than one — handy when you switch between the built-in and an external keyboard.")
                     .foregroundStyle(.secondary)
             }
 
@@ -350,6 +350,46 @@ private struct SettingsForm: View {
             }
         } label: {
             Text(title)
+        }
+    }
+}
+
+/// The "+ keycap keycap…" row for binding one or more hotkeys. The plus button
+/// appends a new slot that captures immediately; each bound hotkey can be
+/// re-recorded by clicking it or removed once more than one is set.
+private struct HotkeyListEditor: View {
+    @ObservedObject var state: AppState
+    @State private var addingNew = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                addingNew = true
+            } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(.borderless)
+            .disabled(addingNew || state.isCapturingHotkey || state.hotkeySpecs.count >= HotkeySpec.maximumCount)
+            .help("Add another hotkey")
+            .accessibilityLabel("Add another hotkey")
+
+            ForEach(Array(state.hotkeySpecs.enumerated()), id: \.element) { index, spec in
+                HotkeyRecorderField(
+                    spec: spec,
+                    canRemove: state.hotkeySpecs.count > 1 && !addingNew,
+                    onCapture: { state.setHotkey($0, at: index) },
+                    onRemove: { state.removeHotkey(at: index) }
+                )
+            }
+
+            if addingNew {
+                HotkeyRecorderField(
+                    spec: nil,
+                    autoStart: true,
+                    onCapture: { state.addHotkey($0); addingNew = false },
+                    onRemove: { addingNew = false }
+                )
+            }
         }
     }
 }
