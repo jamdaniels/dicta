@@ -202,6 +202,19 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
     }
 }
 
+extension XAITranscriberError {
+    /// True for failures the user must fix in Settings (key missing/rejected),
+    /// as opposed to transient network/service problems.
+    var isAuthFailure: Bool {
+        switch self {
+        case .missingAPIKey, .rejectedAPIKey:
+            return true
+        case .rateLimited, .badRequest, .serverError, .network, .invalidResponse, .emptyTranscript:
+            return false
+        }
+    }
+}
+
 private extension XAITranscriberError {
     var isRetryable: Bool {
         switch self {

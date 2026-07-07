@@ -481,8 +481,23 @@ final class AppState: ObservableObject {
                     .transcribeResult(samples: samples)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
             } catch {
-                AppLog.transcription.error("xAI transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
-                return try await transcribeWithLocalParakeet(samples: samples)
+                let isAuthFailure = (error as? XAITranscriberError)?.isAuthFailure ?? false
+                let isDownloaded = await localTranscriber.isModelDownloaded()
+                switch TranscriptionFallbackPolicy().decision(
+                    isAuthFailure: isAuthFailure,
+                    isLocalModelDownloaded: isDownloaded
+                ) {
+                case let .fallbackToLocal(surfaceKeyIssue):
+                    AppLog.transcription.error("xAI transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
+                    if surfaceKeyIssue {
+                        AppNotification.xaiKeyFailedFellBackToLocal()
+                    }
+                    return try await localTranscriber.transcribeResult(samples: samples)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                case .fail:
+                    AppLog.transcription.error("xAI transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
+                    throw error
+                }
             }
         }
     }
