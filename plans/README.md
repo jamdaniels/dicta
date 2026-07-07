@@ -11,7 +11,7 @@ your row when done.
 |------|-------|----------|--------|------------|--------|
 | 001  | Make the xAI→local fallback safe and tested | P1 | M | — | DONE (reviewed, merged into main as `34f7c8a`) |
 | 002  | Recover from a corrupt history database instead of crashing at launch | P1 | S | — | DONE (reviewed, merged into main as `fc18516`) |
-| 003  | Swallow the Esc keystroke when it cancels a dictation | P2 | S | — | DONE (reviewed, merged into main as `8b5f18a`; manual Esc check pending user test) |
+| 003  | Swallow the Esc keystroke when it cancels a dictation | P2 | S | — | DONE (reviewed, merged into main as `8b5f18a`; user tested general use 2026-07-07, targeted Esc-vs-menu check not performed) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 
