@@ -76,6 +76,47 @@ import Testing
         #expect(top.map(\.count) == [2, 2])
     }
 
+    @Test func openWithRecoveryReplacesGarbageFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("history.sqlite")
+        try Data("not a database".utf8).write(to: url)
+
+        let store = HistoryStore.openWithRecovery(url: url)
+        try store.insert(text: "recovered", durationSec: 1)
+        #expect(try store.fetchRecent().map(\.text) == ["recovered"])
+    }
+
+    @Test func openWithRecoveryPreservesCorruptFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("history.sqlite")
+        let garbage = Data("not a database".utf8)
+        try garbage.write(to: url)
+
+        _ = HistoryStore.openWithRecovery(url: url)
+
+        let preserved = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            .filter { $0.hasPrefix("history.sqlite.corrupt-") }
+        #expect(preserved.count == 1)
+        if let name = preserved.first {
+            #expect(try Data(contentsOf: dir.appendingPathComponent(name)) == garbage)
+        }
+    }
+
+    @Test func openWithRecoveryLeavesHealthyDatabaseAlone() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("history.sqlite")
+        try HistoryStore(url: url).insert(text: "existing row", durationSec: 1)
+
+        let store = HistoryStore.openWithRecovery(url: url)
+        #expect(try store.fetchRecent().map(\.text) == ["existing row"])
+        let corrupt = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            .filter { $0.contains(".corrupt-") }
+        #expect(corrupt.isEmpty)
+    }
+
     @Test func todayWordCountUsesLocalDay() throws {
         let store = try HistoryStore(inMemory: true)
         var calendar = Calendar(identifier: .gregorian)
