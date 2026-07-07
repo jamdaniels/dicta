@@ -273,7 +273,15 @@ final class AppState: ObservableObject {
         eventTap.update(specs: hotkeySpecs)
         eventTap.onHotkeyDown = { [weak self] in Task { @MainActor in self?.handleKeyDown() } }
         eventTap.onHotkeyUp = { [weak self] in Task { @MainActor in self?.handleKeyUp() } }
-        eventTap.onEscape = { [weak self] in Task { @MainActor in self?.handleEscape() } }
+        // The tap callback runs on the main run loop (EventTapMonitor adds its
+        // source to CFRunLoopGetMain()), so hopping via assumeIsolated is safe and
+        // lets the tap know synchronously whether Esc was consumed.
+        eventTap.onEscape = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return false }
+                return self.handleEscape()
+            }
+        }
         recorder.onAutoStop = { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -302,8 +310,12 @@ final class AppState: ObservableObject {
         scheduleTapTimer()
     }
 
-    private func handleEscape() {
-        for output in hotkeyEngine.escPressed(now: Date()) { apply(output) }
+    /// Returns true when Esc canceled an active dictation (the keystroke must
+    /// then be swallowed rather than delivered to the frontmost app).
+    private func handleEscape() -> Bool {
+        let outputs = hotkeyEngine.escPressed(now: Date())
+        for output in outputs { apply(output) }
+        return outputs.contains(.cancelRecording)
     }
 
     private func scheduleHoldTimer() {

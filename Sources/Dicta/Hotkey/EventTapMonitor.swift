@@ -4,7 +4,10 @@ import Foundation
 final class EventTapMonitor {
     var onHotkeyDown: (() -> Void)?
     var onHotkeyUp: (() -> Void)?
-    var onEscape: (() -> Void)?
+    /// Called on the main thread from the tap callback. Returns true when the
+    /// Esc press canceled an active dictation and must not reach the frontmost
+    /// app; false lets the event pass through untouched.
+    var onEscape: (() -> Bool)?
 
     /// While true, events pass through without triggering the hotkey
     /// (used while Settings is capturing a new shortcut).
@@ -86,7 +89,7 @@ final class EventTapMonitor {
         case .keyDown:
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             if keyCode == HotkeySpec.escapeKeyCode {
-                onEscape?()
+                if onEscape?() == true { return nil }
                 break
             }
             // While the hotkey is held, swallow autorepeat events so they
