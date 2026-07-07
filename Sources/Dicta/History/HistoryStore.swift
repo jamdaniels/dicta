@@ -35,6 +35,43 @@ final class HistoryStore: ObservableObject {
         try migrator.migrate(dbQueue)
     }
 
+    /// Opens the history database, recovering from a corrupt or unopenable file
+    /// by moving it aside and starting fresh. History is never worth crashing
+    /// the app for: the last resort is an in-memory store for this session.
+    static func openWithRecovery(url: URL = AppPaths.historyDatabaseURL) -> HistoryStore {
+        do {
+            return try HistoryStore(url: url)
+        } catch {
+            AppLog.history.error("history database open failed, moving it aside: \(String(describing: error), privacy: .public)")
+        }
+        moveCorruptDatabaseAside(at: url)
+        do {
+            return try HistoryStore(url: url)
+        } catch {
+            AppLog.history.error("fresh history database failed too, falling back to in-memory: \(String(describing: error), privacy: .public)")
+        }
+        do {
+            return try HistoryStore(inMemory: true)
+        } catch {
+            // In-memory SQLite creation cannot realistically fail; if it does,
+            // nothing about the process is trustworthy.
+            fatalError("Failed to open in-memory history store: \(error)")
+        }
+    }
+
+    /// Renames the database file and its SQLite sidecars so a fresh database
+    /// can be created; the corrupt one is preserved for inspection.
+    private static func moveCorruptDatabaseAside(at url: URL) {
+        let suffix = ".corrupt-\(Int(Date().timeIntervalSince1970))"
+        for candidate in [url.path, url.path + "-wal", url.path + "-shm"] {
+            guard FileManager.default.fileExists(atPath: candidate) else { continue }
+            try? FileManager.default.moveItem(
+                atPath: candidate,
+                toPath: candidate + suffix
+            )
+        }
+    }
+
     private var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("createTranscripts") { db in

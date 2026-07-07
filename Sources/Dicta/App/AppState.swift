@@ -91,12 +91,12 @@ final class AppState: ObservableObject {
     ) {
         self.localTranscriber = localTranscriber
         self.xaiAPIKeyStore = xaiAPIKeyStore
+        historyStore = HistoryStore.openWithRecovery()
         do {
-            historyStore = try HistoryStore()
             try historyStore.prune()
             try historyStore.loadRecent()
         } catch {
-            fatalError("Failed to open history store: \(error)")
+            AppLog.history.error("history prune/load failed: \(String(describing: error), privacy: .public)")
         }
         refreshXAIAPIKeyStatus()
         refreshMicrophoneSelection()

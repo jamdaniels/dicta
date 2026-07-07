@@ -8,4 +8,5 @@ enum AppLog {
     static let transcription = Logger(subsystem: subsystem, category: "transcription")
     static let paste = Logger(subsystem: subsystem, category: "paste")
     static let model = Logger(subsystem: subsystem, category: "model")
+    static let history = Logger(subsystem: subsystem, category: "history")
 }
