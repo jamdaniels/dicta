@@ -427,8 +427,8 @@ final class AppState: ObservableObject {
             }
             AppLog.recording.info("recording started")
         } catch {
-            recordingState = .failed(String(describing: error))
             AppLog.recording.error("recording start failed: \(String(describing: error), privacy: .public)")
+            fail(withMessage: "Could not start the microphone")
         }
     }
 
@@ -531,26 +531,19 @@ final class AppState: ObservableObject {
 
     private func fail(withMessage message: String) {
         recordingState = .failed(message)
-        pillWindow.hide()
+        pillWindow.showMessage(message)
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(6))
             guard let self, case .failed = self.recordingState else { return }
             self.recordingState = .idle
+            self.pillWindow.hide()
         }
     }
 
     private func showMissingMicrophone() {
-        let message = "No mic selected"
         selectedSection = .settings
-        recordingState = .failed(message)
-        pillWindow.showMessage(message)
         AppLog.recording.error("recording blocked: no selected microphone")
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard let self, case .failed(message) = self.recordingState else { return }
-            self.recordingState = .idle
-            self.pillWindow.hide()
-        }
+        fail(withMessage: "No mic selected")
     }
 
     /// Resolves the stored microphone UID to a current device ID. If the
@@ -612,7 +605,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private static func friendlyMessage(for error: Error) -> String {
+    nonisolated static func friendlyMessage(for error: Error) -> String {
         if let xaiError = error as? XAITranscriberError {
             switch xaiError {
             case .missingAPIKey:
