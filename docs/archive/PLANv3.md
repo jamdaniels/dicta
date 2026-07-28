@@ -1,5 +1,35 @@
 # Plan: Build Dicta - native macOS menu-bar speech-to-text app (v1)
 
+> **ARCHIVED 2026-07-28 — v1 shipped.** All 8 milestones are implemented. Do not
+> execute this plan again; it is kept for historical reference only.
+>
+> Verified at archive time: `swift build` exits 0; `swift test` passes 54 tests
+> across 10 suites with no network or model download, including all 7 required
+> suites; `./script/build_and_run.sh --verify` exits 0; `dist/Dicta.app` exists
+> and is signed; `LSUIElement` reads `1`. Product decisions confirmed in code —
+> 350 ms double-press (`HotkeyEngine.swift`), 240 s auto-stop
+> (`AudioRecorder.swift`), 30-day prune (`HistoryStore.swift`), secure-input gate
+> and 300 ms clipboard restore (`PasteService.swift`).
+>
+> Known deviations, all accepted by the owner:
+>
+> - **No `README.md`** (Milestone 8, step 4). Its required content — build/run
+>   commands, permissions setup, the Globe "Do Nothing" instruction, and the
+>   local-first model note — lives in `AGENTS.md` and `CLAUDE.md` instead.
+>   Dicta is a private personal app, so a repo README was judged unnecessary.
+> - **The "no language-picker UI" done-criterion no longer holds.** A language
+>   picker exists in `SettingsView.swift` for the xAI provider. This is a
+>   deliberate post-v1 scope expansion, alongside `XAITextCleaner` — both were
+>   listed out of scope for v1 and were added later on purpose. The criterion is
+>   obsolete, not violated.
+> - **The Manual Release Checklist below was never formally recorded** as
+>   completed. Its items were exercised through daily use rather than a tracked
+>   pass. Signing also advanced past the plan's ad-hoc requirement to a full
+>   Developer ID signature.
+>
+> Follow-on work from the 2026-07-07 audit is archived beside this file in
+> `archive/plans/`.
+
 > Executor instructions: Follow this plan milestone by milestone. Run the
 > verification commands before moving on. If a STOP condition occurs, stop and
 > report the exact blocker instead of changing product direction.
