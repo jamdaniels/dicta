@@ -3,20 +3,33 @@ import Foundation
 import GRDB
 
 final class HistoryStore: ObservableObject {
-    struct TopWord: Identifiable, Equatable {
-        let word: String
-        let count: Int
-        var id: String { word }
+    struct DayTotal: Identifiable, Equatable {
+        /// Start of the day.
+        let date: Date
+        var words = 0
+        var id: Date { date }
     }
 
     struct OverviewStats: Equatable {
+        /// Average typing speed that "time saved" is measured against.
+        static let typingWordsPerMinute = 40.0
+
+        /// Every day of the history window, oldest first and ending today.
+        var days: [DayTotal] = []
         var todayTranscriptions = 0
-        var todayWords = 0
-        var averageWordsPerTranscription = 0
-        var averageWordsPerMinute = 0
-        var topWords: [TopWord] = []
+        var totalWords = 0
+        var speakingTime: TimeInterval = 0
+
+        var todayWords: Int { days.last?.words ?? 0 }
+        var wordsPerMinute: Int {
+            speakingTime > 0 ? Int((Double(totalWords) / (speakingTime / 60)).rounded()) : 0
+        }
+        var typingTime: TimeInterval { Double(totalWords) / Self.typingWordsPerMinute * 60 }
+        var timeSaved: TimeInterval { max(0, typingTime - speakingTime) }
     }
 
+    /// Older transcripts are pruned, so this is also all the overview can show.
+    static let retentionDays = 30
     static let pageSize = 25
 
     let recordingsDirectory: URL
@@ -146,6 +159,17 @@ final class HistoryStore: ObservableObject {
         try loadRecent()
     }
 
+    /// Pages in everything back to `day` and returns that day's latest transcript.
+    func loadLatest(on day: Date, calendar: Calendar = .current) throws -> Transcript? {
+        let start = calendar.startOfDay(for: day)
+        let count = try dbQueue.read { db in
+            try Transcript.filter(Column("createdAt") >= start).fetchCount(db)
+        }
+        loadedLimit = max(loadedLimit, count)
+        try loadRecent()
+        return recent.first { calendar.isDate($0.createdAt, inSameDayAs: day) }
+    }
+
     /// Searches every stored transcript, not just the paged-in ones. Filtering
     /// in Swift keeps the Unicode-aware case folding that SQLite's LIKE lacks;
     /// the 30-day prune keeps the full fetch small.
@@ -160,7 +184,8 @@ final class HistoryStore: ObservableObject {
     }
 
     func prune(now: Date = Date(), calendar: Calendar = .current) throws {
-        let cutoff = calendar.date(byAdding: .day, value: -30, to: now) ?? now.addingTimeInterval(-30 * 24 * 60 * 60)
+        let cutoff = calendar.date(byAdding: .day, value: -Self.retentionDays, to: now)
+            ?? now.addingTimeInterval(-Double(Self.retentionDays) * 24 * 60 * 60)
         _ = try dbQueue.write { db in
             try Transcript.filter(Column("createdAt") < cutoff).deleteAll(db)
         }
@@ -199,69 +224,22 @@ final class HistoryStore: ObservableObject {
     }
 
     func overviewStats(now: Date = Date(), calendar: Calendar = .current) throws -> OverviewStats {
-        let start = calendar.startOfDay(for: now)
-        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(24 * 60 * 60)
-        return try dbQueue.read { db in
-            let today = try Row.fetchOne(
-                db,
-                sql: "SELECT COUNT(*) AS count, COALESCE(SUM(wordCount), 0) AS words FROM transcripts WHERE createdAt >= ? AND createdAt < ?",
-                arguments: [start, end]
-            )
-            let totals = try Row.fetchOne(
-                db,
-                sql: "SELECT COUNT(*) AS count, COALESCE(SUM(wordCount), 0) AS words, COALESCE(SUM(durationSec), 0) AS duration FROM transcripts"
-            )
-            let totalCount: Int = totals?["count"] ?? 0
-            let totalWords: Int = totals?["words"] ?? 0
-            let totalDuration: Double = totals?["duration"] ?? 0
-            let texts = try String.fetchAll(db, sql: "SELECT text FROM transcripts")
-            return OverviewStats(
-                todayTranscriptions: today?["count"] ?? 0,
-                todayWords: today?["words"] ?? 0,
-                averageWordsPerTranscription: totalCount > 0
-                    ? Int((Double(totalWords) / Double(totalCount)).rounded())
-                    : 0,
-                averageWordsPerMinute: totalDuration > 0
-                    ? Int((Double(totalWords) / (totalDuration / 60)).rounded())
-                    : 0,
-                topWords: Self.topWords(in: texts)
-            )
+        let today = calendar.startOfDay(for: now)
+        var stats = OverviewStats()
+        stats.days = (0..<Self.retentionDays).reversed().compactMap { daysAgo in
+            calendar.date(byAdding: .day, value: -daysAgo, to: today).map { DayTotal(date: $0) }
         }
-    }
-
-    static func topWords(in texts: [String], limit: Int = 5) -> [TopWord] {
-        var counts: [String: Int] = [:]
-        for text in texts {
-            let normalized = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-            for token in normalized.split(whereSeparator: { !$0.isLetter && $0 != "'" }) {
-                let word = token.trimmingCharacters(in: CharacterSet(charactersIn: "'"))
-                guard word.count >= 3, !Self.stopWords.contains(word) else { continue }
-                counts[word, default: 0] += 1
-            }
+        let indexByDay = Dictionary(uniqueKeysWithValues: stats.days.enumerated().map { ($0.element.date, $0.offset) })
+        for transcript in try dbQueue.read({ try Transcript.fetchAll($0) }) {
+            let day = calendar.startOfDay(for: transcript.createdAt)
+            guard let index = indexByDay[day] else { continue }
+            stats.days[index].words += transcript.wordCount
+            stats.totalWords += transcript.wordCount
+            stats.speakingTime += transcript.durationSec
+            if day == today { stats.todayTranscriptions += 1 }
         }
-        return counts
-            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .prefix(limit)
-            .map { TopWord(word: $0.key, count: $0.value) }
+        return stats
     }
-
-    // Function words and contractions excluded from "most used words"; tokens
-    // shorter than three letters are already filtered out in topWords(in:limit:).
-    private static let stopWords: Set<String> = [
-        "the", "and", "that", "this", "with", "for", "you", "your", "are", "was", "were",
-        "but", "not", "have", "has", "had", "can", "will", "would", "could", "should",
-        "just", "like", "what", "when", "where", "which", "who", "how", "all", "any",
-        "also", "there", "their", "they", "them", "then", "than", "its", "from", "out",
-        "about", "into", "over", "some", "such", "only", "very", "our", "his", "her",
-        "him", "she", "does", "did", "done", "been", "being", "because", "here", "these",
-        "those", "after", "before", "between", "each", "other", "more", "most", "off",
-        "too", "why", "while", "since", "until", "again", "once", "during", "against",
-        "both", "few", "own", "same", "through", "down", "above", "below", "under",
-        "get", "got", "let", "yes", "yeah", "okay",
-        "it's", "i'm", "that's", "don't", "you're", "we're", "they're", "there's",
-        "can't", "didn't", "doesn't", "isn't", "wasn't", "won't", "i'll", "we'll",
-        "you'll", "he's", "she's", "what's", "let's", "i've", "you've", "we've",
-    ]
 
     func copy(_ transcript: Transcript) {
         copy(text: transcript.text)

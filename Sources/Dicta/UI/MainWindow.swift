@@ -24,6 +24,7 @@ struct MainWindow: View {
         }
         // Wide enough that History's search field never pushes the tabs off center.
         .frame(minWidth: 660, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
+        .steadyTitleBar()
         .navigationTitle(state.selectedSection.rawValue)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -38,6 +39,33 @@ struct MainWindow: View {
             if #available(macOS 26.0, *) {
                 ToolbarSpacer(.flexible)
             }
+        }
+    }
+}
+
+extension View {
+    /// Sidebar below the shared title bar. The system sidebar background would
+    /// reach up behind it and tint only that side.
+    func sidebarPane(width: CGFloat) -> some View {
+        listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .frame(width: width)
+            .background(.quaternary.opacity(0.5), ignoresSafeAreaEdges: [])
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(.separator.opacity(0.5))
+                    .frame(width: 1)
+            }
+    }
+
+    /// The automatic style shows the title bar's blur only on hover, and per
+    /// scroll view. The hard one is always there, across the whole window.
+    @ViewBuilder
+    fileprivate func steadyTitleBar() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            self
         }
     }
 }

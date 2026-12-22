@@ -49,7 +49,7 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
-    @Test func overviewStatsAggregatesTodayAndAverages() throws {
+    @Test func overviewStatsAggregatesDaysAndTimeSaved() throws {
         let store = try HistoryStore(inMemory: true)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -58,39 +58,27 @@ import Testing
         try store.insert(text: "alpha beta", durationSec: 1, createdAt: now)
         try store.insert(text: "yesterday words", durationSec: 1, createdAt: calendar.date(byAdding: .day, value: -1, to: now)!)
         let stats = try store.overviewStats(now: now, calendar: calendar)
+        #expect(stats.days.count == 30)
+        #expect(stats.days.suffix(3).map(\.words) == [0, 2, 6])
         #expect(stats.todayTranscriptions == 2)
         #expect(stats.todayWords == 6)
-        // 8 words across 3 transcripts ≈ 3; 8 words in 4 seconds = 120 wpm.
-        #expect(stats.averageWordsPerTranscription == 3)
-        #expect(stats.averageWordsPerMinute == 120)
+        // 8 words in 4 seconds = 120 wpm; typing them at 40 wpm takes 12 seconds.
+        #expect(stats.wordsPerMinute == 120)
+        #expect(abs(stats.timeSaved - 8) < 0.001)
     }
 
-    @Test func overviewStatsOnEmptyStoreIsZeroed() throws {
+    @Test func loadLatestPagesBackToThatDay() throws {
         let store = try HistoryStore(inMemory: true)
-        let stats = try store.overviewStats()
-        #expect(stats == HistoryStore.OverviewStats())
-    }
-
-    @Test func topWordsSkipsStopWordsAndShortTokens() {
-        let top = HistoryStore.topWords(in: [
-            "The application needs everything, and the application needs it now.",
-            "Everything in the application — it's ready to go!",
-        ])
-        #expect(top.first?.word == "application")
-        #expect(top.first?.count == 3)
-        let words = top.map(\.word)
-        #expect(words.contains("everything"))
-        #expect(words.contains("needs"))
-        #expect(!words.contains("the"))
-        #expect(!words.contains("and"))
-        #expect(!words.contains("it's"))
-        #expect(!words.contains("to"))
-    }
-
-    @Test func topWordsLimitsAndBreaksTiesAlphabetically() {
-        let top = HistoryStore.topWords(in: ["zebra apple zebra apple banana"], limit: 2)
-        #expect(top.map(\.word) == ["apple", "zebra"])
-        #expect(top.map(\.count) == [2, 2])
+        let calendar = Calendar.current
+        let now = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let day = calendar.date(byAdding: .day, value: -3, to: now)!
+        try store.insert(text: "earlier", durationSec: 1, createdAt: day.addingTimeInterval(-60))
+        try store.insert(text: "latest", durationSec: 1, createdAt: day)
+        for _ in 0..<(HistoryStore.pageSize + 5) {
+            try store.insert(text: "today", durationSec: 1, createdAt: now)
+        }
+        #expect(!store.recent.contains { $0.text == "latest" })
+        #expect(try store.loadLatest(on: day)?.text == "latest")
     }
 
     @Test func openWithRecoveryReplacesGarbageFile() throws {

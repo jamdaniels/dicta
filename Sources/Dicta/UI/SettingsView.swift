@@ -1,151 +1,240 @@
 import SwiftUI
 
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case dictation = "Dictation"
+    case audio = "Audio"
+    case transcription = "Transcription"
+    case permissions = "Permissions"
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .dictation: return "keyboard"
+        case .audio: return "mic"
+        case .transcription: return "waveform"
+        case .permissions: return "checkmark.shield"
+        }
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        SettingsForm(state: state, permissions: state.permissions)
+        SettingsContent(state: state, permissions: state.permissions)
     }
 }
 
-private struct SettingsForm: View {
+private struct SettingsContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
     @State private var microphones: [MicrophoneDevice] = []
     @State private var showingAPIKeySheet = false
 
     var body: some View {
-        Form {
-            Section {
-                // A plain centered HStack instead of LabeledContent: the latter
-                // aligns its label to the content's first text baseline, which
-                // the keycap's vertical padding pushes down, leaving "Shortcut"
-                // visually un-centered against the controls.
-                HStack {
-                    Text("Shortcut")
-                    Spacer(minLength: 12)
-                    HotkeyListEditor(state: state)
-                }
-                if state.hotkeySpecs.contains(.fn) {
-                    LabeledContent {
-                        Button("Open Keyboard Settings…") {
-                            permissions.openKeyboardSettings()
-                        }
-                    } label: {
-                        Text("Fn / Globe can conflict with the macOS Globe key setting. Set it to \u{201C}Do Nothing\u{201D} in Keyboard Settings.")
-                            .foregroundStyle(.secondary)
+        HStack(spacing: 0) {
+            sidebar
+                .sidebarPane(width: 200)
+            GeometryReader { geometry in
+                Form {
+                    switch state.selectedSettingsPane {
+                    case .dictation: dictationSection
+                    case .audio: audioSection
+                    case .transcription: transcriptionSection
+                    case .permissions: permissionsSection
                     }
                 }
-            } header: {
-                Text("Hotkey")
-            } footer: {
-                Text("Hold a shortcut to dictate, or double-press for hands-free. Use + to add another, for example for an external keyboard.")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Microphone") {
-                Picker("Input device", selection: $state.selectedMicrophoneUID) {
-                    if microphones.isEmpty {
-                        Text("No microphones available").tag("")
-                    } else {
-                        ForEach(microphones) { device in
-                            Text(device.name).tag(device.uid)
-                        }
-                    }
-                }
-                .disabled(microphones.isEmpty)
-                .onAppear { refreshMicrophones() }
-                micTestRow
-            }
-
-            Section("Sound") {
-                Toggle("Play sound when recording starts", isOn: $state.playStartSound)
-                    .tint(Color.dictaLavender)
-                LabeledContent("Recording cue") {
-                    HStack(spacing: 8) {
-                        Picker("Recording cue", selection: cueSelection) {
-                            ForEach(RecordingCue.allCases) { cue in
-                                Text(cue.displayName).tag(cue)
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        Button {
-                            SoundPlayer.play(state.recordingCue)
-                        } label: {
-                            Image(systemName: "play.fill")
-                        }
-                        .accessibilityLabel("Play sound")
-                    }
-                }
-                .disabled(!state.playStartSound)
-            }
-
-            transcriptionSection
-
-            permissionsSection
-
-            Section {
-                Button("Quit Dicta") { NSApp.terminate(nil) }
+                .formStyle(.grouped)
+                // Keeps labels close to their controls in a wide window. A
+                // margin, not a frame, so the title bar effect spans the pane.
+                .contentMargins(.trailing, max(0, geometry.size.width - 560), for: .scrollContent)
             }
         }
-        .formStyle(.grouped)
+        .onAppear { refreshMicrophones() }
         .sheet(isPresented: $showingAPIKeySheet) {
             APIKeySheet(state: state, provider: state.transcriptionProvider)
         }
     }
 
-    @ViewBuilder private var permissionsSection: some View {
-        if permissions.allGranted {
-            Section("Permissions") {
-                Label("All permissions granted", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+    private var sidebar: some View {
+        List(selection: Binding<SettingsPane?>(
+            get: { state.selectedSettingsPane },
+            set: { if let pane = $0 { state.selectedSettingsPane = pane } }
+        )) {
+            ForEach(SettingsPane.allCases) { pane in
+                // Not a Label: that lines the icon up with the first line of text.
+                HStack(spacing: 8) {
+                    Image(systemName: pane.systemImage)
+                        .imageScale(.large)
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(pane.rawValue)
+                        Text(summary(of: pane))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if needsAttention(pane) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.yellow)
+                            .accessibilityLabel("Needs attention")
+                    }
+                }
+                .padding(.vertical, 4)
+                .tag(pane)
             }
-        } else {
-            Section {
-                permissionRow(
-                    "Microphone",
-                    status: permissions.microphone,
-                    request: { Task { await permissions.requestMicrophone() } },
-                    open: { permissions.openMicrophoneSettings() }
-                )
-                permissionRow(
-                    "Accessibility",
-                    status: permissions.accessibility,
-                    request: { permissions.requestAccessibility() },
-                    open: { permissions.openAccessibilitySettings() }
-                )
-                permissionRow(
-                    "Input Monitoring",
-                    status: permissions.inputMonitoring,
-                    request: { permissions.requestInputMonitoring() },
-                    open: { permissions.openInputMonitoringSettings() }
-                )
-            } header: {
-                Text("Permissions")
-            } footer: {
-                Text("Dicta needs all three to record, observe the hotkey, and insert text.")
-                    .foregroundStyle(.secondary)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Label("Quit Dicta", systemImage: "power")
+            }
+            .buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+        }
+    }
+
+    private func summary(of pane: SettingsPane) -> String {
+        switch pane {
+        case .dictation:
+            return state.hotkeySpecs.map(\.displayName).joined(separator: ", ")
+        case .audio:
+            return microphones.first { $0.uid == state.selectedMicrophoneUID }?.name ?? "No microphone"
+        case .transcription:
+            return state.transcriptionProvider.displayName
+        case .permissions:
+            let missing = [permissions.microphone, permissions.accessibility, permissions.inputMonitoring]
+                .filter { $0 != .granted }.count
+            return missing == 0 ? "All granted" : "\(missing) missing"
+        }
+    }
+
+    private func needsAttention(_ pane: SettingsPane) -> Bool {
+        switch pane {
+        case .dictation:
+            return false
+        case .audio:
+            return microphones.isEmpty
+        case .transcription:
+            switch state.modelState {
+            case .notDownloaded, .failed: return true
+            case .downloading, .ready: return false
+            }
+        case .permissions:
+            return !permissions.allGranted
+        }
+    }
+
+    private var dictationSection: some View {
+        Section {
+            // A plain centered HStack instead of LabeledContent: the latter
+            // aligns its label to the content's first text baseline, which
+            // the keycap's vertical padding pushes down, leaving "Shortcut"
+            // visually un-centered against the controls.
+            HStack {
+                Text("Shortcut")
+                Spacer(minLength: 12)
+                HotkeyListEditor(state: state)
+            }
+            if state.hotkeySpecs.contains(.fn) {
+                LabeledContent {
+                    Button("Open Keyboard Settings…") {
+                        permissions.openKeyboardSettings()
+                    }
+                } label: {
+                    Text("Set the macOS Globe key to \u{201C}Do Nothing\u{201D} to avoid conflicts.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Dictation")
+        } footer: {
+            Text("Hold to dictate, or double-press for hands-free. Press Esc to cancel.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var audioSection: some View {
+        Section("Audio") {
+            Picker("Microphone", selection: $state.selectedMicrophoneUID) {
+                if microphones.isEmpty {
+                    Text("No microphones available").tag("")
+                } else {
+                    ForEach(microphones) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                }
+            }
+            .disabled(microphones.isEmpty)
+            micTestRow
+            LabeledContent("Start sound") {
+                HStack(spacing: 8) {
+                    Picker("Start sound", selection: cueSelection) {
+                        Text("None").tag(RecordingCue?.none)
+                        Divider()
+                        ForEach(RecordingCue.allCases) { cue in
+                            Text(cue.displayName).tag(RecordingCue?.some(cue))
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Button {
+                        SoundPlayer.play(state.recordingCue)
+                    } label: {
+                        Image(systemName: "play.fill")
+                    }
+                    .disabled(!state.playStartSound)
+                    .accessibilityLabel("Play sound")
+                }
             }
         }
     }
 
+    private var permissionsSection: some View {
+        Section {
+            permissionRow(
+                "Microphone",
+                status: permissions.microphone,
+                request: { Task { await permissions.requestMicrophone() } },
+                open: { permissions.openMicrophoneSettings() }
+            )
+            permissionRow(
+                "Accessibility",
+                status: permissions.accessibility,
+                request: { permissions.requestAccessibility() },
+                open: { permissions.openAccessibilitySettings() }
+            )
+            permissionRow(
+                "Input Monitoring",
+                status: permissions.inputMonitoring,
+                request: { permissions.requestInputMonitoring() },
+                open: { permissions.openInputMonitoringSettings() }
+            )
+        } header: {
+            Text("Permissions")
+        } footer: {
+            Text("Dicta needs all three to record, observe the hotkey, and insert text.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
     /// Writes through AppState and auditions the cue, so picking from the
-    /// menu doubles as a preview.
-    private var cueSelection: Binding<RecordingCue> {
+    /// menu doubles as a preview. `nil` turns the sound off.
+    private var cueSelection: Binding<RecordingCue?> {
         Binding(
-            get: { state.recordingCue },
+            get: { state.playStartSound ? state.recordingCue : nil },
             set: { cue in
+                state.playStartSound = cue != nil
+                guard let cue else { return }
                 state.recordingCueID = cue.rawValue
                 SoundPlayer.play(cue)
             }
-        )
-    }
-
-    private var providerSelection: Binding<TranscriptionProvider> {
-        Binding(
-            get: { state.transcriptionProvider },
-            set: { state.transcriptionProvider = $0 }
         )
     }
 
@@ -163,14 +252,13 @@ private struct SettingsForm: View {
 
     @ViewBuilder private var transcriptionSection: some View {
         Section {
-            Picker("Provider", selection: providerSelection) {
-                ForEach(TranscriptionProvider.allCases) { provider in
-                    Text(provider.displayName).tag(provider)
-                }
-            }
             providerDetails
         } header: {
-            Text("Transcription")
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Transcription")
+                ProviderPicker(selection: $state.transcriptionProvider)
+            }
+            .padding(.bottom, 6)
         } footer: {
             switch state.transcriptionProvider {
             case .localParakeet:
@@ -195,12 +283,12 @@ private struct SettingsForm: View {
             modelRow
         case .localCohere:
             modelRow
-            Picker("Language", selection: $state.cohereLanguageCode) {
-                Text("Automatic").tag("")
-                ForEach(CohereTranscriber.languages, id: \.code) { language in
-                    Text(language.name).tag(language.code)
-                }
-            }
+            LanguageRow(
+                selection: $state.cohereLanguageCode,
+                favorites: $state.favoriteLanguageCodes,
+                languages: CohereTranscriber.languages,
+                allowsAutomatic: true
+            )
         case .xai:
             xaiRows
         case .openRouter:
@@ -208,10 +296,17 @@ private struct SettingsForm: View {
         }
     }
 
-    @ViewBuilder private func apiKeyRows(for provider: TranscriptionProvider) -> some View {
+    private func apiKeyRow(for provider: TranscriptionProvider) -> some View {
         let status = state.apiKeyStatus[provider] ?? AppState.APIKeyStatus()
-        LabeledContent("API key") {
+        return LabeledContent("API key") {
             HStack(spacing: 8) {
+                if let error = status.error {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                } else if status.isSaved {
+                    Label("Saved", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
                 if status.isSaved {
                     Button("Change…") { showingAPIKeySheet = true }
                     Button("Remove") { state.removeAPIKey(for: provider) }
@@ -220,22 +315,10 @@ private struct SettingsForm: View {
                 }
             }
         }
-        LabeledContent("Status") {
-            if let error = status.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.yellow)
-            } else if status.isSaved {
-                Label("API key saved", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            } else {
-                Label("API key required", systemImage: "key.fill")
-                    .foregroundStyle(.secondary)
-            }
-        }
     }
 
     @ViewBuilder private var openRouterRows: some View {
-        apiKeyRows(for: .openRouter)
+        apiKeyRow(for: .openRouter)
         Picker("Model", selection: $state.openRouterModel) {
             ForEach(OpenRouterModel.allCases) { model in
                 Text(model.displayName).tag(model)
@@ -248,12 +331,12 @@ private struct SettingsForm: View {
     }
 
     @ViewBuilder private var xaiRows: some View {
-        apiKeyRows(for: .xai)
-        Picker("Language", selection: $state.xaiLanguageCode) {
-            ForEach(XAILanguages.supported) { language in
-                Text(language.name).tag(language.code)
-            }
-        }
+        apiKeyRow(for: .xai)
+        LanguageRow(
+            selection: $state.xaiLanguageCode,
+            favorites: $state.favoriteLanguageCodes,
+            languages: XAILanguages.supported.map { (code: $0.code, name: $0.name) }
+        )
         Toggle("Format numbers and currencies", isOn: $state.xaiFormatText)
             .tint(Color.dictaLavender)
         Picker(selection: cleanupSelection) {
@@ -383,6 +466,127 @@ private struct SettingsForm: View {
         } label: {
             Text(title)
         }
+    }
+}
+
+/// All providers at a glance, with where each one processes the audio.
+private struct ProviderPicker: View {
+    @Binding var selection: TranscriptionProvider
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+            ForEach(TranscriptionProvider.allCases) { provider in
+                card(for: provider)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Provider")
+    }
+
+    private func card(for provider: TranscriptionProvider) -> some View {
+        let isSelected = provider == selection
+        return Button {
+            selection = provider
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(provider.displayName)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                Label(
+                    provider.isLocal ? "On this Mac" : "Cloud, needs a key",
+                    systemImage: provider.isLocal ? "laptopcomputer" : "cloud"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(
+                        isSelected ? AnyShapeStyle(Color.dictaLavender) : AnyShapeStyle(.separator),
+                        lineWidth: isSelected ? 2 : 1
+                    )
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The user's own languages as one-click buttons; the menu adds or removes them.
+private struct LanguageRow: View {
+    @Binding var selection: String
+    @Binding var favorites: [String]
+    let languages: [(code: String, name: String)]
+    var allowsAutomatic = false
+
+    /// The selected language is always shown, even if it isn't a favorite.
+    private var shown: [(code: String, name: String)] {
+        let automatic = allowsAutomatic ? [(code: "", name: "Automatic")] : []
+        return automatic + languages.filter { favorites.contains($0.code) || $0.code == selection }
+    }
+
+    var body: some View {
+        LabeledContent("Language") {
+            HStack(spacing: 6) {
+                if shown.count <= 4 {
+                    ForEach(shown, id: \.code) { language in
+                        button(for: language)
+                    }
+                } else {
+                    // Too many to fit next to each other.
+                    Picker("Language", selection: $selection) {
+                        ForEach(shown, id: \.code) { language in
+                            Text(language.name).tag(language.code)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                Menu {
+                    ForEach(languages, id: \.code) { language in
+                        Toggle(language.name, isOn: isFavorite(language.code))
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Add or remove languages")
+                .accessibilityLabel("Add or remove languages")
+            }
+        }
+    }
+
+    @ViewBuilder private func button(for language: (code: String, name: String)) -> some View {
+        let button = Button(language.name) { selection = language.code }
+            .buttonBorderShape(.capsule)
+            .fixedSize()
+        if language.code == selection {
+            button.buttonStyle(.borderedProminent)
+                .accessibilityAddTraits(.isSelected)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+
+    /// Adding a language also switches to it. Removing the selected one falls
+    /// back to the first that is left.
+    private func isFavorite(_ code: String) -> Binding<Bool> {
+        Binding(
+            get: { shown.contains { $0.code == code } },
+            set: { isOn in
+                if isOn {
+                    if !favorites.contains(code) { favorites.append(code) }
+                    selection = code
+                } else if let next = shown.first(where: { $0.code != code }) {
+                    favorites.removeAll { $0 == code }
+                    if selection == code { selection = next.code }
+                }
+            }
+        )
     }
 }
 

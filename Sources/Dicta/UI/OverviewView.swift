@@ -15,72 +15,133 @@ private struct OverviewContent: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 14) {
                 modelNotice
 
-                HStack(spacing: 16) {
-                    StatCard(title: "Transcriptions Today", value: "\(stats.todayTranscriptions)")
-                    StatCard(title: "Words Today", value: "\(stats.todayWords)")
+                HStack(spacing: 14) {
+                    todayTile
+                    Tile(title: "Last 30 days") {
+                        HeatMap(days: stats.days) { state.openHistory(on: $0) }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    // The heat map's tooltip can reach over the tile next to it.
+                    .zIndex(1)
                 }
+                .fixedSize(horizontal: false, vertical: true)
 
-                topWordsCard
-
-                HStack(spacing: 16) {
-                    StatCard(title: "Words per Transcription", value: "\(stats.averageWordsPerTranscription)", unit: "avg")
-                    StatCard(title: "Speaking Speed", value: "\(stats.averageWordsPerMinute)", unit: "wpm")
-                }
-
-                Text("Hold \(hotkeyList) to dictate, or double-press for hands-free. Press Esc to cancel.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
+                timeSavedTile
+                lastDictationTile
             }
+            .frame(maxWidth: 760)
             .padding(24)
+            .frame(maxWidth: .infinity)
         }
         .task { refresh() }
         .onChange(of: store.recent) { refresh() }
+        // Start a new day even if the window stays open past midnight.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            refresh()
+        }
+    }
+
+    private var todayTile: some View {
+        Tile(title: "Words today") {
+            Text(stats.todayWords, format: .number)
+                .font(.system(size: 48, weight: .semibold, design: .rounded))
+                .contentTransition(.numericText())
+            Spacer(minLength: 16)
+            HStack(spacing: 32) {
+                figure(stats.todayTranscriptions, label: stats.todayTranscriptions == 1 ? "dictation" : "dictations")
+                figure(stats.wordsPerMinute, label: "words per minute")
+            }
+        }
+    }
+
+    private func figure(_ value: Int, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value, format: .number)
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+            Text(label)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var timeSavedTile: some View {
+        Tile {
+            HStack(spacing: 32) {
+                VStack(alignment: .leading, spacing: 6) {
+                    TileTitle("Saved in 30 days")
+                    Text(Self.duration(stats.timeSaved))
+                        .font(.system(size: 32, weight: .semibold, design: .rounded))
+                        .contentTransition(.numericText())
+                }
+                .fixedSize()
+                .accessibilityElement(children: .combine)
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    durationBar("Speaking", stats.speakingTime, color: AnyShapeStyle(Color.dictaLavender))
+                    durationBar("Typing", stats.typingTime, color: AnyShapeStyle(.tertiary))
+                }
+                .help("Typing is estimated at \(Int(HistoryStore.OverviewStats.typingWordsPerMinute)) words per minute")
+            }
+        }
+    }
+
+    private func durationBar(_ label: String, _ time: TimeInterval, color: AnyShapeStyle) -> some View {
+        let longest = max(stats.speakingTime, stats.typingTime)
+        return GridRow {
+            Text(label)
+            GeometryReader { proxy in
+                HStack(spacing: 10) {
+                    // The rest of the width is left for the duration label.
+                    UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
+                        .fill(color)
+                        .frame(width: longest > 0 ? max(2, (proxy.size.width - 80) * time / longest) : 2)
+                    Text(Self.duration(time))
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+            }
+            .frame(height: 16)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func duration(_ time: TimeInterval) -> String {
+        Duration.seconds(time).formatted(.units(allowed: [.hours, .minutes], width: .narrow))
+    }
+
+    @ViewBuilder private var lastDictationTile: some View {
+        if let last = store.recent.first {
+            Tile {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        TileTitle("Last dictation, \(Self.timestamp(last.createdAt))")
+                        Text(last.text)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    CopyButton { store.copy(last) }
+                }
+            }
+        } else {
+            Tile(title: "Last dictation") {
+                Text("Hold \(hotkeyList) to dictate, or double-press for hands-free.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private static func timestamp(_ date: Date) -> String {
+        Calendar.current.isDateInToday(date)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.weekday(.wide).hour().minute())
     }
 
     /// Bound hotkeys joined for prose, e.g. "Fn / Globe or Right ⌃".
     private var hotkeyList: String {
-        let names = state.hotkeySpecs.map(\.displayName)
-        guard let last = names.last else { return "" }
-        if names.count == 1 { return last }
-        return names.dropLast().joined(separator: ", ") + " or " + last
-    }
-
-    private var topWordsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Most Used Words")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if stats.topWords.isEmpty {
-                Text("Dictate a few times to see your most used words here.")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-            } else {
-                let maxCount = stats.topWords.map(\.count).max() ?? 1
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-                    ForEach(Array(stats.topWords.enumerated()), id: \.element.id) { index, entry in
-                        GridRow {
-                            Text("\(index + 1)")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                                .gridColumnAlignment(.trailing)
-                            Text(entry.word)
-                                .font(.body.weight(.medium))
-                            WordBar(fraction: CGFloat(entry.count) / CGFloat(maxCount))
-                            Text("\(entry.count)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .gridColumnAlignment(.trailing)
-                        }
-                    }
-                }
-            }
-        }
-        .cardStyle()
+        state.hotkeySpecs.map(\.displayName).formatted(.list(type: .or))
     }
 
     @ViewBuilder private var modelNotice: some View {
@@ -93,15 +154,15 @@ private struct OverviewContent: View {
             NoticeCard(message: message, systemImage: "arrow.down.circle.dotted", tint: .secondary, showsActivity: true)
         case .notDownloaded where !state.transcriptionProvider.isLocal:
             NoticeCard(message: "Add an \(state.transcriptionProvider.displayName) API key in Settings.", systemImage: "key.fill", tint: .orange) {
-                state.selectedSection = .settings
+                state.openSettings(.transcription)
             }
         case .notDownloaded:
             NoticeCard(message: "The transcription model isn't downloaded yet.", systemImage: "arrow.down.circle", tint: .orange) {
-                state.selectedSection = .settings
+                state.openSettings(.transcription)
             }
         case .failed:
             NoticeCard(message: "The model download failed.", systemImage: "exclamationmark.triangle.fill", tint: .yellow) {
-                state.selectedSection = .settings
+                state.openSettings(.transcription)
             }
         }
     }
@@ -111,44 +172,30 @@ private struct OverviewContent: View {
     }
 }
 
-private struct StatCard: View {
+private struct TileTitle: View {
     let title: String
-    let value: String
-    var unit: String?
+
+    init(_ title: String) { self.title = title }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(value)
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .contentTransition(.numericText())
-                if let unit {
-                    Text(unit)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .cardStyle()
+        Text(title)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
     }
 }
 
-private struct WordBar: View {
-    let fraction: CGFloat
+private struct Tile<Content: View>: View {
+    var title: String?
+    @ViewBuilder let content: Content
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                Capsule().fill(Color.dictaLavender)
-                    .frame(width: max(6, proxy.size.width * fraction))
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            if let title { TileTitle(title) }
+            content
         }
-        .frame(height: 6)
-        .frame(maxWidth: .infinity)
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -185,13 +232,5 @@ private struct NoticeCard: View {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(tint.opacity(0.35), lineWidth: 1)
         )
-    }
-}
-
-private extension View {
-    func cardStyle() -> some View {
-        padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 }

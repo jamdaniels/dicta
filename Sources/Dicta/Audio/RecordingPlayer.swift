@@ -6,6 +6,12 @@ final class RecordingPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var playingURL: URL?
     private var player: AVAudioPlayer?
 
+    /// How far playback has come, from 0 to 1.
+    var progress: Double {
+        guard let player, player.duration > 0 else { return 0 }
+        return player.currentTime / player.duration
+    }
+
     func toggle(_ url: URL) {
         let wasPlaying = playingURL == url
         stop()

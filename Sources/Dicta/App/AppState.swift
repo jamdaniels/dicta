@@ -41,6 +41,8 @@ final class AppState: ObservableObject {
         }
     }
     @Published var selectedSection: MainSection = .overview
+    @Published var selectedSettingsPane: SettingsPane = .dictation
+    @Published var selectedTranscriptID: Int64?
     @Published var modelState: ModelState = .notDownloaded
     @Published var micTestState: MicTestState = .idle
     @Published private(set) var apiKeyStatus: [TranscriptionProvider: APIKeyStatus] = [:]
@@ -60,6 +62,8 @@ final class AppState: ObservableObject {
     /// ISO-639-1 code; empty means automatic detection.
     @AppStorage("cohereLanguageCode") var cohereLanguageCode: String = "en"
     @AppStorage("xaiLanguageCode") var xaiLanguageCode: String = "en"
+    /// Languages offered as one-click buttons, comma-separated ISO-639-1 codes.
+    @AppStorage("favoriteLanguageCodes") private var favoriteLanguageCodesRaw: String = "en"
     @AppStorage("xaiFormatText") var xaiFormatText: Bool = true
     @AppStorage("xaiCleanupLevel") private var xaiCleanupLevelRaw: String = TranscriptionCleanupLevel.none.rawValue
     @AppStorage("openRouterModel") var openRouterModel: OpenRouterModel = .maiTranscribe
@@ -78,6 +82,11 @@ final class AppState: ObservableObject {
             transcriptionProviderRaw = newValue.rawValue
             refreshSelectedProviderState()
         }
+    }
+
+    var favoriteLanguageCodes: [String] {
+        get { favoriteLanguageCodesRaw.split(separator: ",").map(String.init) }
+        set { favoriteLanguageCodesRaw = newValue.joined(separator: ",") }
     }
 
     var xaiCleanupLevel: TranscriptionCleanupLevel {
@@ -288,6 +297,18 @@ final class AppState: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func openSettings(_ pane: SettingsPane) {
+        selectedSettingsPane = pane
+        selectedSection = .settings
+    }
+
+    /// Opens History at the latest dictation of `day`.
+    func openHistory(on day: Date) {
+        guard let transcript = try? historyStore.loadLatest(on: day) else { return }
+        selectedTranscriptID = transcript.id
+        selectedSection = .history
+    }
+
     func refreshMicrophoneSelection() {
         selectedMicrophoneUID = MicrophoneSelectionPolicy.current().repairedSelection(from: selectedMicrophoneUID)
     }
@@ -446,7 +467,7 @@ final class AppState: ObservableObject {
         // time; the state also refreshes whenever the app becomes active.
         if !permissions.allGranted { permissions.refresh() }
         guard permissions.allGranted else {
-            selectedSection = .settings
+            openSettings(.permissions)
             openMainWindow()
             return
         }
@@ -475,7 +496,7 @@ final class AppState: ObservableObject {
         hotkeyEngine.reset()
         AppLog.recording.error("recording start failed: \(String(describing: error), privacy: .public)")
         if case AudioRecorder.RecorderError.noInputDevice = error {
-            selectedSection = .settings
+            openSettings(.audio)
             fail(withMessage: "No mic selected")
         } else {
             fail(withMessage: "Could not start the microphone")

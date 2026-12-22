@@ -1,0 +1,151 @@
+import AppKit
+import SwiftUI
+
+/// A magnifying glass that turns into a search field when clicked. Not
+/// `searchable`, whose field pushes the tabs aside when it becomes active.
+struct ToolbarSearch: View {
+    @Binding var text: String
+    let prompt: String
+    @State private var isExpanded = false
+    @State private var isFocused = false
+    @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { setExpanded(true) } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: isExpanded ? 13 : 16.5, weight: isExpanded ? .regular : .medium))
+                    .foregroundStyle(isExpanded ? .secondary : .primary)
+                    .frame(width: isExpanded ? 32 : 36, height: 36)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("f")
+            .accessibilityLabel(prompt)
+            .help(prompt)
+            if isExpanded {
+                Group {
+                    SearchField(text: $text, isFocused: $isFocused, prompt: prompt, onClose: close)
+                    if !text.isEmpty {
+                        Button("Clear", systemImage: "xmark.circle.fill", action: close)
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                    }
+                }
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
+        }
+        // Expanded, it fits beside the centered tabs in the smallest window.
+        .modifier(AnimatedWidth(width: isExpanded ? 180 : 36))
+        .overlay {
+            // Inside the edge, because the toolbar clips to the glass. The field's
+            // own focus ring would only go around the text.
+            if isFocused, controlActiveState == .key {
+                Capsule()
+                    .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+                    .allowsHitTesting(false)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
+        }
+    }
+
+    private func close() {
+        text = ""
+        isFocused = false
+        setExpanded(false)
+    }
+
+    private func setExpanded(_ expanded: Bool) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { isExpanded = expanded }
+    }
+}
+
+/// Lays out every step of the width, so the toolbar's glass grows along.
+private struct AnimatedWidth: ViewModifier, Animatable {
+    var width: CGFloat
+
+    var animatableData: CGFloat {
+        get { width }
+        set { width = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.frame(width: width, alignment: .leading).clipped()
+    }
+}
+
+/// An AppKit field because SwiftUI's focus state doesn't reach toolbar items.
+private struct SearchField: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    let prompt: String
+    /// Called when the field is left empty, or on Escape.
+    let onClose: () -> Void
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = FocusedTextField()
+        field.onFocus = { withAnimation(.smooth(duration: 0.2)) { isFocused = true } }
+        field.placeholderString = prompt
+        field.stringValue = text
+        field.delegate = context.coordinator
+        field.font = .systemFont(ofSize: NSFont.systemFontSize)
+        field.lineBreakMode = .byTruncatingTail
+        // The toolbar draws the glass around it.
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: SearchField
+
+        init(parent: SearchField) { self.parent = parent }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            parent.text = field.stringValue
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            parent.isFocused = false
+            guard let field = notification.object as? NSTextField, field.stringValue.isEmpty else { return }
+            parent.onClose()
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            parent.onClose()
+            return true
+        }
+    }
+}
+
+private final class FocusedTextField: NSTextField {
+    var onFocus: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { onFocus?() }
+        return accepted
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // The toolbar is still placing the field at this point.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self)
+        }
+    }
+}

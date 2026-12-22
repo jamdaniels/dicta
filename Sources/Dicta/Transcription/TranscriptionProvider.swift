@@ -11,9 +11,9 @@ enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .localParakeet:
-            return "Local Parakeet"
+            return "Parakeet"
         case .localCohere:
-            return "Local Cohere"
+            return "Cohere"
         case .xai:
             return "xAI"
         case .openRouter:
