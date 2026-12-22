@@ -20,7 +20,7 @@ private struct OverviewContent: View {
 
                 HStack(spacing: 14) {
                     todayTile
-                    Tile(title: "Last 30 days") {
+                    Tile(title: "Last \(HistoryStore.retentionDays) days") {
                         HeatMap(days: stats.days) { state.openHistory(on: $0) }
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -72,7 +72,7 @@ private struct OverviewContent: View {
         Tile {
             HStack(spacing: 32) {
                 VStack(alignment: .leading, spacing: 6) {
-                    TileTitle("Saved in 30 days")
+                    TileTitle("Saved in \(HistoryStore.retentionDays) days")
                     Text(Self.duration(stats.timeSaved))
                         .font(.system(size: 32, weight: .semibold, design: .rounded))
                         .contentTransition(.numericText())
@@ -80,15 +80,15 @@ private struct OverviewContent: View {
                 .fixedSize()
                 .accessibilityElement(children: .combine)
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                    durationBar("Speaking", stats.speakingTime, color: AnyShapeStyle(Color.dictaLavender))
-                    durationBar("Typing", stats.typingTime, color: AnyShapeStyle(.tertiary))
+                    durationBar("Speaking", stats.speakingTime, color: Color.dictaLavender)
+                    durationBar("Typing", stats.typingTime, color: .tertiary)
                 }
                 .help("Typing is estimated at \(Int(HistoryStore.OverviewStats.typingWordsPerMinute)) words per minute")
             }
         }
     }
 
-    private func durationBar(_ label: String, _ time: TimeInterval, color: AnyShapeStyle) -> some View {
+    private func durationBar(_ label: String, _ time: TimeInterval, color: some ShapeStyle) -> some View {
         let longest = max(stats.speakingTime, stats.typingTime)
         return GridRow {
             Text(label)

@@ -67,7 +67,7 @@ struct ToolbarSearch: View {
 private struct AnimatedWidth: ViewModifier, Animatable {
     var width: CGFloat
 
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { width }
         set { width = newValue }
     }

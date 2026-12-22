@@ -60,13 +60,10 @@ private struct HistoryBrowser: View {
                 ToolbarSearch(text: $searchText, prompt: "Search history")
             }
         }
-        .task {
-            try? store.loadRecent()
-            refresh()
-        }
+        .task { refresh() }
         .onDisappear { player.stop() }
         .onChange(of: selection) { player.stop() }
-        .onChange(of: query) { refresh() }
+        .onChange(of: query) { refreshSearch() }
         .onChange(of: store.recent) { refresh() }
     }
 
@@ -108,9 +105,13 @@ private struct HistoryBrowser: View {
     }
 
     private func refresh() {
-        searchResults = query.isEmpty ? [] : (try? store.search(matching: query)) ?? []
         let totals = (try? store.overviewStats().days) ?? []
         wordsByDay = Dictionary(uniqueKeysWithValues: totals.map { ($0.date, $0.words) })
+        refreshSearch()
+    }
+
+    private func refreshSearch() {
+        searchResults = query.isEmpty ? [] : (try? store.search(matching: query)) ?? []
         if selected == nil { selection = displayed.first?.id }
     }
 }
@@ -176,12 +177,8 @@ private struct TranscriptDetail: View {
     let player: RecordingPlayer
     @State private var showsRaw = false
 
-    private var rawText: String? {
-        transcript.rawText?.isEmpty == false ? transcript.rawText : nil
-    }
-
     private var displayedText: String {
-        showsRaw ? rawText ?? transcript.text : transcript.text
+        (showsRaw ? transcript.rawText : nil) ?? transcript.text
     }
 
     var body: some View {
@@ -191,12 +188,12 @@ private struct TranscriptDetail: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(transcript.createdAt, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
                             .font(.headline)
-                        Text(wordCountLabel(showsRaw ? Transcript.countWords(in: displayedText) : transcript.wordCount))
+                        Text(wordCountLabel(Transcript.countWords(in: displayedText)))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                     Spacer()
-                    if rawText != nil {
+                    if transcript.rawText != nil {
                         Picker("Version", selection: $showsRaw) {
                             Text("Clean").tag(false)
                             Text("Raw").tag(true)
@@ -261,6 +258,6 @@ private struct PlaybackBar: View {
     }
 }
 
-private func wordCountLabel(_ count: Int) -> String {
+func wordCountLabel(_ count: Int) -> String {
     count == 1 ? "1 word" : "\(count.formatted()) words"
 }

@@ -67,39 +67,32 @@ enum TranscriptionCleanupLevel: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct XAILanguage: Identifiable, Equatable {
-    let code: String
-    let name: String
-
-    var id: String { code }
-}
-
 enum XAILanguages {
-    static let supported: [XAILanguage] = [
-        XAILanguage(code: "en", name: "English"),
-        XAILanguage(code: "ar", name: "Arabic"),
-        XAILanguage(code: "cs", name: "Czech"),
-        XAILanguage(code: "da", name: "Danish"),
-        XAILanguage(code: "nl", name: "Dutch"),
-        XAILanguage(code: "fil", name: "Filipino"),
-        XAILanguage(code: "fr", name: "French"),
-        XAILanguage(code: "de", name: "German"),
-        XAILanguage(code: "hi", name: "Hindi"),
-        XAILanguage(code: "id", name: "Indonesian"),
-        XAILanguage(code: "it", name: "Italian"),
-        XAILanguage(code: "ja", name: "Japanese"),
-        XAILanguage(code: "ko", name: "Korean"),
-        XAILanguage(code: "mk", name: "Macedonian"),
-        XAILanguage(code: "ms", name: "Malay"),
-        XAILanguage(code: "fa", name: "Persian"),
-        XAILanguage(code: "pl", name: "Polish"),
-        XAILanguage(code: "pt", name: "Portuguese"),
-        XAILanguage(code: "ro", name: "Romanian"),
-        XAILanguage(code: "ru", name: "Russian"),
-        XAILanguage(code: "es", name: "Spanish"),
-        XAILanguage(code: "sv", name: "Swedish"),
-        XAILanguage(code: "th", name: "Thai"),
-        XAILanguage(code: "tr", name: "Turkish"),
-        XAILanguage(code: "vi", name: "Vietnamese")
+    static let supported: [(code: String, name: String)] = [
+        ("en", "English"),
+        ("ar", "Arabic"),
+        ("cs", "Czech"),
+        ("da", "Danish"),
+        ("nl", "Dutch"),
+        ("fil", "Filipino"),
+        ("fr", "French"),
+        ("de", "German"),
+        ("hi", "Hindi"),
+        ("id", "Indonesian"),
+        ("it", "Italian"),
+        ("ja", "Japanese"),
+        ("ko", "Korean"),
+        ("mk", "Macedonian"),
+        ("ms", "Malay"),
+        ("fa", "Persian"),
+        ("pl", "Polish"),
+        ("pt", "Portuguese"),
+        ("ro", "Romanian"),
+        ("ru", "Russian"),
+        ("es", "Spanish"),
+        ("sv", "Swedish"),
+        ("th", "Thai"),
+        ("tr", "Turkish"),
+        ("vi", "Vietnamese")
     ]
 }

@@ -6,7 +6,7 @@ final class HistoryStore: ObservableObject {
     struct DayTotal: Identifiable, Equatable {
         /// Start of the day.
         let date: Date
-        var words = 0
+        let words: Int
         var id: Date { date }
     }
 
@@ -17,9 +17,9 @@ final class HistoryStore: ObservableObject {
         /// Every day of the history window, oldest first and ending today.
         var days: [DayTotal] = []
         var todayTranscriptions = 0
-        var totalWords = 0
         var speakingTime: TimeInterval = 0
 
+        var totalWords: Int { days.reduce(0) { $0 + $1.words } }
         var todayWords: Int { days.last?.words ?? 0 }
         var wordsPerMinute: Int {
             speakingTime > 0 ? Int((Double(totalWords) / (speakingTime / 60)).rounded()) : 0
@@ -211,32 +211,17 @@ final class HistoryStore: ObservableObject {
         transcript.audioFileName.map { recordingsDirectory.appendingPathComponent($0) }
     }
 
-    func todayWordCount(now: Date = Date(), calendar: Calendar = .current) throws -> Int {
-        let start = calendar.startOfDay(for: now)
-        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(24 * 60 * 60)
-        return try dbQueue.read { db in
-            try Int.fetchOne(
-                db,
-                sql: "SELECT COALESCE(SUM(wordCount), 0) FROM transcripts WHERE createdAt >= ? AND createdAt < ?",
-                arguments: [start, end]
-            ) ?? 0
-        }
-    }
-
     func overviewStats(now: Date = Date(), calendar: Calendar = .current) throws -> OverviewStats {
         let today = calendar.startOfDay(for: now)
-        var stats = OverviewStats()
-        stats.days = (0..<Self.retentionDays).reversed().compactMap { daysAgo in
-            calendar.date(byAdding: .day, value: -daysAgo, to: today).map { DayTotal(date: $0) }
+        let byDay = Dictionary(grouping: try dbQueue.read { try Transcript.fetchAll($0) }) {
+            calendar.startOfDay(for: $0.createdAt)
         }
-        let indexByDay = Dictionary(uniqueKeysWithValues: stats.days.enumerated().map { ($0.element.date, $0.offset) })
-        for transcript in try dbQueue.read({ try Transcript.fetchAll($0) }) {
-            let day = calendar.startOfDay(for: transcript.createdAt)
-            guard let index = indexByDay[day] else { continue }
-            stats.days[index].words += transcript.wordCount
-            stats.totalWords += transcript.wordCount
-            stats.speakingTime += transcript.durationSec
-            if day == today { stats.todayTranscriptions += 1 }
+        var stats = OverviewStats(todayTranscriptions: byDay[today]?.count ?? 0)
+        for daysAgo in (0..<Self.retentionDays).reversed() {
+            guard let date = calendar.date(byAdding: .day, value: -daysAgo, to: today) else { continue }
+            let transcripts = byDay[date] ?? []
+            stats.days.append(DayTotal(date: date, words: transcripts.reduce(0) { $0 + $1.wordCount }))
+            stats.speakingTime += transcripts.reduce(0) { $0 + $1.durationSec }
         }
         return stats
     }

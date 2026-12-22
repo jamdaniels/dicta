@@ -121,14 +121,4 @@ import Testing
             .filter { $0.contains(".corrupt-") }
         #expect(corrupt.isEmpty)
     }
-
-    @Test func todayWordCountUsesLocalDay() throws {
-        let store = try HistoryStore(inMemory: true)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        try store.insert(text: "today words", durationSec: 1, createdAt: now)
-        try store.insert(text: "yesterday words ignored", durationSec: 1, createdAt: calendar.date(byAdding: .day, value: -1, to: now)!)
-        #expect(try store.todayWordCount(now: now, calendar: calendar) == 2)
-    }
 }

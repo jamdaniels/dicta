@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The last 30 days as a small calendar, colored by words per day.
+/// The history window as a small calendar, colored by words per day.
 struct HeatMap: View {
     let days: [HistoryStore.DayTotal]
     let onSelect: (Date) -> Void
@@ -9,8 +9,14 @@ struct HeatMap: View {
     @State private var hoveredDay: Date?
 
     /// Word counts at which a day moves up one color. Fixed rather than based
-    /// on the user's average, so a day never changes color later.
-    private static let thresholds = [1, 300, 800, 1500]
+    /// on the user's average, so a day never changes color later. Busier days
+    /// stand out more: darker in light mode, lighter in dark mode.
+    private static let levels: [(minWords: Int, color: Color)] = [
+        (1, Color(light: 0xD5D9FB, dark: 0x30345C)),
+        (300, Color(light: 0xA9B1F5, dark: 0x474F94)),
+        (800, Color(light: 0x7E89EF, dark: 0x6470CF)),
+        (1500, Color(light: 0x3B45B8, dark: 0xB9C0FF)),
+    ]
     private static let cellSize: CGFloat = 28
     private static let spacing: CGFloat = 4
     private static let labelHeight: CGFloat = 14
@@ -90,17 +96,13 @@ struct HeatMap: View {
     }
 
     private func fill(for words: Int) -> AnyShapeStyle {
-        let level = Self.thresholds.filter { words >= $0 }.count
-        return level == 0 ? AnyShapeStyle(.quaternary) : AnyShapeStyle(Color.heatMapSteps[level - 1])
+        guard let level = Self.levels.last(where: { words >= $0.minWords }) else { return AnyShapeStyle(.quaternary) }
+        return AnyShapeStyle(level.color)
     }
 
     private func description(of day: HistoryStore.DayTotal) -> String {
         let date = day.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        switch day.words {
-        case 0: return "\(date): No dictations"
-        case 1: return "\(date): 1 word"
-        default: return "\(date): \(day.words.formatted()) words"
-        }
+        return "\(date): \(day.words == 0 ? "No dictations" : wordCountLabel(day.words))"
     }
 
     private var weekdaySymbols: [String] {

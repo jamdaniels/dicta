@@ -58,10 +58,7 @@ private struct SettingsContent: View {
     }
 
     private var sidebar: some View {
-        List(selection: Binding<SettingsPane?>(
-            get: { state.selectedSettingsPane },
-            set: { if let pane = $0 { state.selectedSettingsPane = pane } }
-        )) {
+        List(selection: $state.selectedSettingsPane) {
             ForEach(SettingsPane.allCases) { pane in
                 // Not a Label: that lines the icon up with the first line of text.
                 HStack(spacing: 8) {
@@ -109,9 +106,7 @@ private struct SettingsContent: View {
         case .transcription:
             return state.transcriptionProvider.displayName
         case .permissions:
-            let missing = [permissions.microphone, permissions.accessibility, permissions.inputMonitoring]
-                .filter { $0 != .granted }.count
-            return missing == 0 ? "All granted" : "\(missing) missing"
+            return permissions.allGranted ? "All granted" : "\(permissions.missingCount) missing"
         }
     }
 
@@ -238,13 +233,6 @@ private struct SettingsContent: View {
         )
     }
 
-    private var cleanupSelection: Binding<TranscriptionCleanupLevel> {
-        Binding(
-            get: { state.xaiCleanupLevel },
-            set: { state.xaiCleanupLevel = $0 }
-        )
-    }
-
     private func refreshMicrophones() {
         state.refreshMicrophoneSelection()
         microphones = MicrophoneDevice.allInputDevices()
@@ -335,11 +323,11 @@ private struct SettingsContent: View {
         LanguageRow(
             selection: $state.xaiLanguageCode,
             favorites: $state.favoriteLanguageCodes,
-            languages: XAILanguages.supported.map { (code: $0.code, name: $0.name) }
+            languages: XAILanguages.supported
         )
         Toggle("Format numbers and currencies", isOn: $state.xaiFormatText)
             .tint(Color.dictaLavender)
-        Picker(selection: cleanupSelection) {
+        Picker(selection: $state.xaiCleanupLevel) {
             ForEach(TranscriptionCleanupLevel.allCases) { level in
                 Text(level.displayName).tag(level)
             }
@@ -579,7 +567,7 @@ private struct LanguageRow: View {
             get: { shown.contains { $0.code == code } },
             set: { isOn in
                 if isOn {
-                    if !favorites.contains(code) { favorites.append(code) }
+                    favorites.append(code)
                     selection = code
                 } else if let next = shown.first(where: { $0.code != code }) {
                     favorites.removeAll { $0 == code }
