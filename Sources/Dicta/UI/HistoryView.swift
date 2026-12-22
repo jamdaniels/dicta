@@ -101,16 +101,23 @@ private struct TranscriptCard: View {
                     .foregroundStyle(.secondary)
                 Text("·")
                     .foregroundStyle(.tertiary)
-                Text("\(displayedWordCount) words")
+                Text(displayedWordCount == 1 ? "1 word" : "\(displayedWordCount) words")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .monospacedDigit()
-                if hasMultipleVersions {
-                    TranscriptVersionBadges(selection: $displayVersion)
-                }
                 Spacer()
                 CopyButton { store.copy(text: displayedText) }
                     .opacity(isHovering ? 1 : 0)
+                if hasMultipleVersions {
+                    Picker("Version", selection: $displayVersion) {
+                        Text("Clean").tag(TranscriptDisplayVersion.cleanedUp)
+                        Text("Raw").tag(TranscriptDisplayVersion.raw)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .fixedSize()
+                }
             }
             // Selection on truncated text triggers a macOS bug where the full
             // string renders over neighboring cards, so only enable it expanded.
@@ -146,34 +153,6 @@ private struct TranscriptCard: View {
                 displayVersion = .cleanedUp
             }
         }
-    }
-}
-
-private struct TranscriptVersionBadges: View {
-    @Binding var selection: TranscriptDisplayVersion
-
-    var body: some View {
-        HStack(spacing: 5) {
-            versionButton("clean", version: .cleanedUp)
-            versionButton("raw", version: .raw)
-        }
-    }
-
-    private func versionButton(_ title: String, version: TranscriptDisplayVersion) -> some View {
-        let isSelected = selection == version
-        return Button {
-            selection = version
-        } label: {
-            Text(title)
-                .font(.caption.weight(isSelected ? .medium : .regular))
-                .foregroundStyle(isSelected ? .secondary : .tertiary)
-                .lineLimit(1)
-                .padding(.horizontal, 2)
-                .padding(.vertical, 1)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Show \(title.lowercased()) transcript")
     }
 }
 

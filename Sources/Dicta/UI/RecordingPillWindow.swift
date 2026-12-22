@@ -15,21 +15,24 @@ final class RecordingPillWindow {
     func showRecording(bandsProvider: @escaping @MainActor () -> [Float]) {
         model.bandsProvider = bandsProvider
         model.phase = .recording
+        model.startAnimating()
         present()
     }
 
     func showTranscribing() {
         model.phase = .transcribing
+        model.startAnimating()
         present()
     }
 
     func showMessage(_ message: String) {
+        model.stopAnimating()
         model.phase = .message(message)
         present()
     }
 
     func hide() {
-        model.isVisible = false
+        model.stopAnimating()
         panel?.orderOut(nil)
     }
 
@@ -54,7 +57,6 @@ final class RecordingPillWindow {
         }
         resize(width: width)
         position()
-        model.isVisible = true
         panel?.orderFrontRegardless()
     }
 
@@ -90,9 +92,69 @@ final class RecordingPillWindow {
 @MainActor
 private final class PillModel: ObservableObject {
     @Published var phase: RecordingPillWindow.Phase = .recording
+    @Published private(set) var levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
     var bandsProvider: (@MainActor () -> [Float])?
-    /// Gates the animation timer so the hidden panel stops re-rendering.
-    var isVisible = false
+
+    private var timer: Timer?
+    private let attackSpeed: Float = 0.72
+    private let releaseSpeed: Float = 0.3
+    private let transcribingWaveSpeed = 8.0
+    private let transcribingWaveBase = 0.1
+    private let transcribingWaveAmplitude = 0.5
+
+    // Analyzer bands come low→high; show them blooming from the center so
+    // voice fundamentals drive the middle bars and sibilants the edges.
+    private static let displayBand: [Int] = {
+        let center = (SpectrumAnalyzer.bandCount - 1) / 2
+        return (0..<SpectrumAnalyzer.bandCount).map { position in
+            position >= center ? 2 * (position - center) : 2 * (center - position) - 1
+        }
+    }()
+
+    /// Runs the 60 fps timer only while bars are on screen, so the hidden panel
+    /// never wakes the app.
+    func startAnimating() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stopAnimating() {
+        timer?.invalidate()
+        timer = nil
+        levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+    }
+
+    private func tick() {
+        // Work on a copy so each frame publishes once, and not at all in silence.
+        var levels = levels
+        switch phase {
+        case .recording:
+            let targets = bandsProvider?() ?? []
+            for index in levels.indices {
+                let band = Self.displayBand[index]
+                let target = band < targets.count ? targets[band] : 0
+                // Fast attack, slow release keeps the dots lively but lets
+                // them settle back to dots in silence without flicker.
+                let factor = target > levels[index] ? attackSpeed : releaseSpeed
+                levels[index] += (target - levels[index]) * factor
+                if levels[index] < 0.02 { levels[index] = 0 }
+            }
+        case .transcribing:
+            // A soft traveling wave signals "working" without audio input.
+            let time = Date().timeIntervalSinceReferenceDate
+            for index in levels.indices {
+                let wave = (sin(time * transcribingWaveSpeed - Double(index) * 0.9) + 1) / 2
+                levels[index] = Float(transcribingWaveBase + wave * transcribingWaveAmplitude)
+            }
+        case .message:
+            break
+        }
+        if levels != self.levels { self.levels = levels }
+    }
 }
 
 private enum PillMetrics {
@@ -109,29 +171,13 @@ private enum PillMetrics {
 
 private struct RecordingPillView: View {
     @ObservedObject fileprivate var model: PillModel
-    @State private var levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
-    private let timer = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
-    private let attackSpeed: Float = 0.72
-    private let releaseSpeed: Float = 0.3
-    private let transcribingWaveSpeed = 8.0
-    private let transcribingWaveBase = 0.1
-    private let transcribingWaveAmplitude = 0.5
-
-    // Analyzer bands come low→high; show them blooming from the center so
-    // voice fundamentals drive the middle bars and sibilants the edges.
-    private static let displayBand: [Int] = {
-        let center = (SpectrumAnalyzer.bandCount - 1) / 2
-        return (0..<SpectrumAnalyzer.bandCount).map { position in
-            position >= center ? 2 * (position - center) : 2 * (center - position) - 1
-        }
-    }()
 
     var body: some View {
         Group {
             switch model.phase {
             case .recording, .transcribing:
                 HStack(spacing: PillMetrics.spacing) {
-                    ForEach(levels.indices, id: \.self) { index in
+                    ForEach(model.levels.indices, id: \.self) { index in
                         Capsule()
                             .fill(model.phase == .recording ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                             .frame(width: PillMetrics.dotSize, height: height(for: index))
@@ -150,44 +196,9 @@ private struct RecordingPillView: View {
         .frame(height: PillMetrics.height)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
-        .onReceive(timer) { _ in tick() }
     }
 
     private func height(for index: Int) -> CGFloat {
-        PillMetrics.dotSize + CGFloat(levels[index]) * (PillMetrics.maxBarHeight - PillMetrics.dotSize)
-    }
-
-    private func tick() {
-        guard model.isVisible else {
-            // Settle to baseline once so the ordered-out panel stops animating.
-            if levels.contains(where: { $0 != 0 }) {
-                levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
-            }
-            return
-        }
-        switch model.phase {
-        case .recording:
-            let targets = model.bandsProvider?() ?? []
-            for index in levels.indices {
-                let band = Self.displayBand[index]
-                let target = band < targets.count ? targets[band] : 0
-                // Fast attack, slow release keeps the dots lively but lets
-                // them settle back to dots in silence without flicker.
-                let factor = target > levels[index] ? attackSpeed : releaseSpeed
-                levels[index] += (target - levels[index]) * factor
-                if levels[index] < 0.02 { levels[index] = 0 }
-            }
-        case .transcribing:
-            // A soft traveling wave signals "working" without audio input.
-            let time = Date().timeIntervalSinceReferenceDate
-            for index in levels.indices {
-                let wave = (sin(time * transcribingWaveSpeed - Double(index) * 0.9) + 1) / 2
-                levels[index] = Float(transcribingWaveBase + wave * transcribingWaveAmplitude)
-            }
-        case .message:
-            if levels.contains(where: { $0 != 0 }) {
-                levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
-            }
-        }
+        PillMetrics.dotSize + CGFloat(model.levels[index]) * (PillMetrics.maxBarHeight - PillMetrics.dotSize)
     }
 }

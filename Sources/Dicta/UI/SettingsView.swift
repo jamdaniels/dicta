@@ -39,7 +39,7 @@ private struct SettingsForm: View {
             } header: {
                 Text("Hotkey")
             } footer: {
-                Text("Hold a shortcut to dictate, or double-press for hands-free. Use + to bind more than one — handy when you switch between the built-in and an external keyboard.")
+                Text("Hold a shortcut to dictate, or double-press for hands-free. Use + to add another, for example for an external keyboard.")
                     .foregroundStyle(.secondary)
             }
 
@@ -84,6 +84,10 @@ private struct SettingsForm: View {
             transcriptionSection
 
             permissionsSection
+
+            Section {
+                Button("Quit Dicta") { NSApp.terminate(nil) }
+            }
         }
         .formStyle(.grouped)
         .sheet(isPresented: $showingAPIKeySheet) {
@@ -247,14 +251,14 @@ private struct SettingsForm: View {
         }
         Toggle("Format numbers and currencies", isOn: $state.xaiFormatText)
             .tint(Color.dictaLavender)
-        Picker("Cleanup", selection: cleanupSelection) {
+        Picker(selection: cleanupSelection) {
             ForEach(TranscriptionCleanupLevel.allCases) { level in
                 Text(level.displayName).tag(level)
             }
+        } label: {
+            Text("Cleanup")
+            Text(state.xaiCleanupLevel.description)
         }
-        Text(state.xaiCleanupLevel.description)
-            .font(.caption)
-            .foregroundStyle(.secondary)
     }
 
     @ViewBuilder private var micTestRow: some View {

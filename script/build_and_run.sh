@@ -18,8 +18,14 @@ INFO_PLIST="$APP_CONTENTS/Info.plist"
 cd "$ROOT_DIR"
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
-swift build
-BUILD_BINARY="$(swift build --show-bin-path)/$APP_NAME"
+# SwiftPM's Swift Build engine links with --sysroot only, so clang stamps the
+# binary with the deployment target (14.0) as its SDK version. AppKit then runs
+# the app in compatibility mode with old window chrome. Pass the SDK explicitly.
+SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+SDK_FLAGS=(-Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK_PATH")
+
+swift build "${SDK_FLAGS[@]}"
+BUILD_BINARY="$(swift build "${SDK_FLAGS[@]}" --show-bin-path)/$APP_NAME"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES"

@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 enum MainSection: String, CaseIterable, Identifiable {
@@ -7,33 +6,13 @@ enum MainSection: String, CaseIterable, Identifiable {
     case settings = "Settings"
 
     var id: String { rawValue }
-
-    var systemImage: String {
-        switch self {
-        case .overview: "house"
-        case .history: "clock.arrow.circlepath"
-        case .settings: "gearshape"
-        }
-    }
 }
 
 struct MainWindow: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $state.selectedSection) {
-                ForEach(MainSection.allCases) { section in
-                    NavigationLink(value: section) {
-                        Label(section.rawValue, systemImage: section.systemImage)
-                    }
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
-            .safeAreaInset(edge: .bottom) {
-                QuitButton()
-            }
-        } detail: {
+        Group {
             switch state.selectedSection {
             case .overview:
                 OverviewView()
@@ -43,32 +22,22 @@ struct MainWindow: View {
                 SettingsView()
             }
         }
+        // Wide enough that History's search field never pushes the tabs off center.
+        .frame(minWidth: 660, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
         .navigationTitle(state.selectedSection.rawValue)
-        .frame(minWidth: 640, minHeight: 440)
-    }
-}
-
-private struct QuitButton: View {
-    @State private var isHovering = false
-
-    var body: some View {
-        Button {
-            NSApp.terminate(nil)
-        } label: {
-            Label("Quit", systemImage: "power")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(isHovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
-                )
-                .contentShape(Rectangle())
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Section", selection: $state.selectedSection) {
+                    ForEach(MainSection.allCases) { section in
+                        Text(section.rawValue).tag(section)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.flexible)
+            }
         }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
     }
 }

@@ -41,7 +41,8 @@ struct DictaApp: App {
             MainWindow()
                 .environmentObject(state)
         }
-        .defaultSize(width: 760, height: 520)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultSize(width: 680, height: 600)
         .commands {
             CommandGroup(replacing: .newItem) {}
         }

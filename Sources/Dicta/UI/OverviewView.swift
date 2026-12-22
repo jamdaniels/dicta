@@ -176,8 +176,6 @@ private struct NoticeCard: View {
             Spacer(minLength: 12)
             if let action {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .tint(tint)
             }
         }
         .padding(16)
