@@ -13,7 +13,7 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0</string>
+  <string>0.1.0</string>
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
@@ -23,7 +23,7 @@
   <key>NSAccentColorName</key>
   <string>AccentColor</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Dicta needs microphone access to record speech for local transcription.</string>
+  <string>Dicta needs microphone access to record speech for transcription.</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>
