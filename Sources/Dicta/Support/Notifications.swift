@@ -13,10 +13,10 @@ enum AppNotification {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
-    static func xaiKeyFailedFellBackToLocal() {
+    static func cloudKeyFailedFellBackToLocal(reason: String) {
         let content = UNMutableNotificationContent()
         content.title = "Dicta used the local model"
-        content.body = "Your xAI API key was rejected or missing. Check it in Settings — dictation used local transcription instead."
+        content.body = "\(reason). Dictation used local transcription instead."
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }

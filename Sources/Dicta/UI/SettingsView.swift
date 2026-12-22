@@ -87,7 +87,7 @@ private struct SettingsForm: View {
         }
         .formStyle(.grouped)
         .sheet(isPresented: $showingAPIKeySheet) {
-            XAIAPIKeySheet(state: state)
+            APIKeySheet(state: state, provider: state.transcriptionProvider)
         }
     }
 
@@ -181,6 +181,9 @@ private struct SettingsForm: View {
             case .xai:
                 Text("xAI sends each completed recording to the xAI Speech to Text API for transcription and formatting.")
                     .foregroundStyle(.secondary)
+            case .openRouter:
+                Text("OpenRouter sends each completed recording to the selected model's provider.")
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -191,25 +194,28 @@ private struct SettingsForm: View {
             modelRow
         case .xai:
             xaiRows
+        case .openRouter:
+            openRouterRows
         }
     }
 
-    @ViewBuilder private var xaiRows: some View {
+    @ViewBuilder private func apiKeyRows(for provider: TranscriptionProvider) -> some View {
+        let status = state.apiKeyStatus[provider] ?? AppState.APIKeyStatus()
         LabeledContent("API key") {
             HStack(spacing: 8) {
-                if state.xaiAPIKeySaved {
+                if status.isSaved {
                     Button("Change…") { showingAPIKeySheet = true }
-                    Button("Remove") { state.removeXAIAPIKey() }
+                    Button("Remove") { state.removeAPIKey(for: provider) }
                 } else {
                     Button("Set Key…") { showingAPIKeySheet = true }
                 }
             }
         }
         LabeledContent("Status") {
-            if let error = state.xaiAPIKeyError {
+            if let error = status.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.yellow)
-            } else if state.xaiAPIKeySaved {
+            } else if status.isSaved {
                 Label("API key saved", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             } else {
@@ -217,6 +223,23 @@ private struct SettingsForm: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    @ViewBuilder private var openRouterRows: some View {
+        apiKeyRows(for: .openRouter)
+        Picker("Model", selection: $state.openRouterModel) {
+            ForEach(OpenRouterModel.allCases) { model in
+                Text(model.displayName).tag(model)
+            }
+        }
+        Picker("Language", selection: $state.openRouterLanguageCode) {
+            Text("English").tag("en")
+            Text("Automatic").tag("")
+        }
+    }
+
+    @ViewBuilder private var xaiRows: some View {
+        apiKeyRows(for: .xai)
         Picker("Language", selection: $state.xaiLanguageCode) {
             ForEach(XAILanguages.supported) { language in
                 Text(language.name).tag(language.code)
@@ -394,10 +417,11 @@ private struct HotkeyListEditor: View {
     }
 }
 
-/// A focused modal for entering the xAI API key. The key is masked while typing
-/// and persisted to the Keychain through AppState on save.
-private struct XAIAPIKeySheet: View {
+/// A focused modal for entering a cloud provider's API key. The key is masked
+/// while typing and persisted to the Keychain through AppState on save.
+private struct APIKeySheet: View {
     @ObservedObject var state: AppState
+    let provider: TranscriptionProvider
     @Environment(\.dismiss) private var dismiss
     @State private var apiKey = ""
     @State private var errorMessage: String?
@@ -409,15 +433,15 @@ private struct XAIAPIKeySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(state.xaiAPIKeySaved ? "Change xAI API Key" : "Set xAI API Key")
+                Text("\(state.apiKeyStatus[provider]?.isSaved == true ? "Change" : "Set") \(provider.displayName) API Key")
                     .font(.headline)
-                Text("Stored securely in your macOS Keychain. It never leaves this Mac except to call the xAI API.")
+                Text("Stored securely in your macOS Keychain. It never leaves this Mac except to call the \(provider.displayName) API.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            SecureField("xai-...", text: $apiKey)
+            SecureField(provider == .xai ? "xai-..." : "sk-or-...", text: $apiKey)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(save)
 
@@ -442,8 +466,8 @@ private struct XAIAPIKeySheet: View {
 
     private func save() {
         guard !trimmedKey.isEmpty else { return }
-        state.saveXAIAPIKey(trimmedKey)
-        if let error = state.xaiAPIKeyError {
+        state.saveAPIKey(trimmedKey, for: provider)
+        if let error = state.apiKeyStatus[provider]?.error {
             errorMessage = error
         } else {
             dismiss()

@@ -55,6 +55,29 @@ enum MultipartFormData {
         data.appendUTF8("\r\n--\(boundary)--\r\n")
         return MultipartBody(boundary: boundary, data: data)
     }
+
+    /// An authenticated POST that uploads `samples` as a WAV file.
+    static func wavUploadRequest(
+        endpoint: URL,
+        apiKey: String,
+        fields: [MultipartField],
+        samples: [Float]
+    ) -> URLRequest {
+        let file = MultipartFile(
+            fieldName: "file",
+            fileName: "dicta.wav",
+            mimeType: "audio/wav",
+            data: WAVEncoder.encodeMonoPCM16(samples: samples)
+        )
+        let multipart = build(fields: fields, file: file)
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("multipart/form-data; boundary=\(multipart.boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = multipart.data
+        return request
+    }
 }
 
 struct XAITranscriber: Transcriber, @unchecked Sendable {
@@ -159,26 +182,12 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
         endpoint: URL,
         samples: [Float]
     ) -> URLRequest {
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
         let fields = [
             MultipartField(name: "format", value: config.formatText ? "true" : "false"),
             MultipartField(name: "language", value: config.languageCode),
             MultipartField(name: "filler_words", value: "false")
         ]
-        let file = MultipartFile(
-            fieldName: "file",
-            fileName: "dicta.wav",
-            mimeType: "audio/wav",
-            data: WAVEncoder.encodeMonoPCM16(samples: samples)
-        )
-        let multipart = MultipartFormData.build(fields: fields, file: file)
-        request.setValue("multipart/form-data; boundary=\(multipart.boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = multipart.data
-        return request
+        return MultipartFormData.wavUploadRequest(endpoint: endpoint, apiKey: apiKey, fields: fields, samples: samples)
     }
 
     private func cleanedResultOrOriginal(_ text: String) async -> TranscriptionResult {
@@ -202,9 +211,28 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
     }
 }
 
-extension XAITranscriberError {
-    /// True for failures the user must fix in Settings (key missing/rejected),
-    /// as opposed to transient network/service problems.
+extension XAITranscriberError: CloudTranscriberError {
+    var userMessage: String {
+        switch self {
+        case .missingAPIKey:
+            return "Add an xAI API key in Settings"
+        case .rejectedAPIKey:
+            return "xAI API key was rejected"
+        case .rateLimited:
+            return "xAI rate limit or quota reached"
+        case .badRequest:
+            return "xAI request was rejected"
+        case .serverError:
+            return "xAI transcription failed — try again"
+        case .network:
+            return "xAI transcription failed — check your connection"
+        case .invalidResponse:
+            return "xAI returned an invalid response"
+        case .emptyTranscript:
+            return "xAI returned no transcript"
+        }
+    }
+
     var isAuthFailure: Bool {
         switch self {
         case .missingAPIKey, .rejectedAPIKey:

@@ -19,12 +19,16 @@ final class AppState: ObservableObject {
         case failed(String)
     }
 
+    struct APIKeyStatus: Equatable {
+        var isSaved = false
+        var error: String?
+    }
+
     @Published var recordingState: RecordingState = .idle
     @Published var selectedSection: MainSection = .overview
     @Published var modelState: ModelState = .notDownloaded
     @Published var micTestState: MicTestState = .idle
-    @Published private(set) var xaiAPIKeySaved = false
-    @Published private(set) var xaiAPIKeyError: String?
+    @Published private(set) var apiKeyStatus: [TranscriptionProvider: APIKeyStatus] = [:]
 
     /// True while the Settings hotkey recorder is capturing a new shortcut;
     /// suspends the global hotkey so pressing keys doesn't start a dictation.
@@ -41,6 +45,9 @@ final class AppState: ObservableObject {
     @AppStorage("xaiLanguageCode") var xaiLanguageCode: String = "en"
     @AppStorage("xaiFormatText") var xaiFormatText: Bool = true
     @AppStorage("xaiCleanupLevel") private var xaiCleanupLevelRaw: String = TranscriptionCleanupLevel.none.rawValue
+    @AppStorage("openRouterModel") var openRouterModel: OpenRouterModel = .maiTranscribe
+    /// ISO-639-1 code; empty means automatic detection.
+    @AppStorage("openRouterLanguageCode") var openRouterLanguageCode: String = "en"
 
     var recordingCue: RecordingCue {
         RecordingCue(rawValue: recordingCueID) ?? .defaultCue
@@ -73,7 +80,6 @@ final class AppState: ObservableObject {
     let pasteService = PasteService()
     let historyStore: HistoryStore
     let localTranscriber: any Transcriber
-    let xaiAPIKeyStore: XAIAPIKeyStore
     let eventTap = EventTapMonitor()
     let pillWindow = RecordingPillWindow()
 
@@ -85,12 +91,8 @@ final class AppState: ObservableObject {
     private var pruneTimer: Timer?
     private var startDate: Date?
 
-    init(
-        localTranscriber: any Transcriber = FluidAudioTranscriber(),
-        xaiAPIKeyStore: XAIAPIKeyStore = .standard
-    ) {
+    init(localTranscriber: any Transcriber = FluidAudioTranscriber()) {
         self.localTranscriber = localTranscriber
-        self.xaiAPIKeyStore = xaiAPIKeyStore
         historyStore = HistoryStore.openWithRecovery()
         do {
             try historyStore.prune()
@@ -98,7 +100,6 @@ final class AppState: ObservableObject {
         } catch {
             AppLog.history.error("history prune/load failed: \(String(describing: error), privacy: .public)")
         }
-        refreshXAIAPIKeyStatus()
         refreshMicrophoneSelection()
         migrateLegacyHotkeyIfNeeded()
         configureHotkey()
@@ -215,32 +216,25 @@ final class AppState: ObservableObject {
         return task
     }
 
-    func saveXAIAPIKey(_ apiKey: String) {
-        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            xaiAPIKeyError = "Enter an API key before saving"
-            return
-        }
+    func saveAPIKey(_ apiKey: String, for provider: TranscriptionProvider) {
         do {
-            try xaiAPIKeyStore.save(trimmed)
-            xaiAPIKeySaved = true
-            xaiAPIKeyError = nil
+            try provider.apiKeyStore?.save(apiKey)
+            apiKeyStatus[provider] = APIKeyStatus(isSaved: true)
             refreshSelectedProviderState()
         } catch {
-            xaiAPIKeyError = "Could not save API key"
-            AppLog.transcription.error("xAI API key save failed: \(String(describing: error), privacy: .public)")
+            apiKeyStatus[provider, default: APIKeyStatus()].error = "Could not save API key"
+            AppLog.transcription.error("\(provider.displayName, privacy: .public) API key save failed: \(String(describing: error), privacy: .public)")
         }
     }
 
-    func removeXAIAPIKey() {
+    func removeAPIKey(for provider: TranscriptionProvider) {
         do {
-            try xaiAPIKeyStore.delete()
-            xaiAPIKeySaved = false
-            xaiAPIKeyError = nil
+            try provider.apiKeyStore?.delete()
+            apiKeyStatus[provider] = APIKeyStatus()
             refreshSelectedProviderState()
         } catch {
-            xaiAPIKeyError = "Could not remove API key"
-            AppLog.transcription.error("xAI API key remove failed: \(String(describing: error), privacy: .public)")
+            apiKeyStatus[provider, default: APIKeyStatus()].error = "Could not remove API key"
+            AppLog.transcription.error("\(provider.displayName, privacy: .public) API key remove failed: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -459,8 +453,11 @@ final class AppState: ObservableObject {
 
         Task {
             do {
+                let started = ContinuousClock.now
+                let source = transcriptionSourceName
                 let result = try await transcribeWithSelectedProvider(samples: samples)
-                AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public)")
+                let elapsedMs = Int((ContinuousClock.now - started) / .milliseconds(1))
+                AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public) selected=\(source, privacy: .public) ms=\(elapsedMs, privacy: .public)")
                 await MainActor.run {
                     if !result.text.isEmpty {
                         pasteService.insert(result.text)
@@ -483,31 +480,42 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func transcribeWithSelectedProvider(samples: [Float]) async throws -> TranscriptionResult {
+    /// The selected provider and model, for logs.
+    private var transcriptionSourceName: String {
         switch transcriptionProvider {
+        case .localParakeet, .xai:
+            return transcriptionProvider.rawValue
+        case .openRouter:
+            return openRouterModel.rawValue
+        }
+    }
+
+    private func transcribeWithSelectedProvider(samples: [Float]) async throws -> TranscriptionResult {
+        let provider = transcriptionProvider
+        switch provider {
         case .localParakeet:
             return try await transcribeWithLocalParakeet(samples: samples)
-        case .xai:
+        case .xai, .openRouter:
             do {
                 return try await currentTranscriber()
                     .transcribeResult(samples: samples)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
             } catch {
-                let isAuthFailure = (error as? XAITranscriberError)?.isAuthFailure ?? false
+                let cloudError = error as? any CloudTranscriberError
                 let isDownloaded = await localTranscriber.isModelDownloaded()
                 switch TranscriptionFallbackPolicy().decision(
-                    isAuthFailure: isAuthFailure,
+                    isAuthFailure: cloudError?.isAuthFailure ?? false,
                     isLocalModelDownloaded: isDownloaded
                 ) {
                 case let .fallbackToLocal(surfaceKeyIssue):
-                    AppLog.transcription.error("xAI transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
-                    if surfaceKeyIssue {
-                        AppNotification.xaiKeyFailedFellBackToLocal()
+                    AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
+                    if surfaceKeyIssue, let cloudError {
+                        AppNotification.cloudKeyFailedFellBackToLocal(reason: cloudError.userMessage)
                     }
                     return try await localTranscriber.transcribeResult(samples: samples)
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                 case .fail:
-                    AppLog.transcription.error("xAI transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
+                    AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
                     throw error
                 }
             }
@@ -560,14 +568,13 @@ final class AppState: ObservableObject {
         return policy.selectedDeviceID(for: selectedMicrophoneUID)
     }
 
-    private func refreshXAIAPIKeyStatus() {
+    private func refreshAPIKeyStatus(for provider: TranscriptionProvider) {
         do {
-            xaiAPIKeySaved = try xaiAPIKeyStore.load()?.isEmpty == false
-            xaiAPIKeyError = nil
+            let isSaved = try provider.apiKeyStore?.load()?.isEmpty == false
+            apiKeyStatus[provider] = APIKeyStatus(isSaved: isSaved)
         } catch {
-            xaiAPIKeySaved = false
-            xaiAPIKeyError = "Could not read saved API key"
-            AppLog.transcription.error("xAI API key load failed: \(String(describing: error), privacy: .public)")
+            apiKeyStatus[provider] = APIKeyStatus(error: "Could not read saved API key")
+            AppLog.transcription.error("\(provider.displayName, privacy: .public) API key load failed: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -580,9 +587,10 @@ final class AppState: ObservableObject {
                 guard self.transcriptionProvider == .localParakeet else { return }
                 self.modelState = isDownloaded ? .ready : .notDownloaded
             }
-        case .xai:
-            refreshXAIAPIKeyStatus()
-            modelState = xaiAPIKeySaved ? .ready : .notDownloaded
+        case .xai, .openRouter:
+            let provider = transcriptionProvider
+            refreshAPIKeyStatus(for: provider)
+            modelState = apiKeyStatus[provider]?.isSaved == true ? .ready : .notDownloaded
         }
     }
 
@@ -591,7 +599,7 @@ final class AppState: ObservableObject {
         case .localParakeet:
             return localTranscriber
         case .xai:
-            guard let apiKey = try xaiAPIKeyStore.load(), !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            guard let apiKey = try APIKeyStore.xai.load(), !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw XAITranscriberError.missingAPIKey
             }
             return XAITranscriber(
@@ -602,29 +610,23 @@ final class AppState: ObservableObject {
                     cleanupLevel: xaiCleanupLevel
                 )
             )
+        case .openRouter:
+            guard let apiKey = try APIKeyStore.openRouter.load() else {
+                throw OpenRouterTranscriberError.missingAPIKey
+            }
+            return OpenRouterTranscriber(
+                apiKey: apiKey,
+                config: OpenRouterTranscriptionConfig(
+                    model: openRouterModel,
+                    languageCode: openRouterLanguageCode.isEmpty ? nil : openRouterLanguageCode
+                )
+            )
         }
     }
 
     nonisolated static func friendlyMessage(for error: Error) -> String {
-        if let xaiError = error as? XAITranscriberError {
-            switch xaiError {
-            case .missingAPIKey:
-                return "Add an xAI API key in Settings"
-            case .rejectedAPIKey:
-                return "xAI API key was rejected"
-            case .rateLimited:
-                return "xAI rate limit or quota reached"
-            case .badRequest:
-                return "xAI request was rejected"
-            case .serverError:
-                return "xAI transcription failed — try again"
-            case .network:
-                return "xAI transcription failed — check your connection"
-            case .invalidResponse:
-                return "xAI returned an invalid response"
-            case .emptyTranscript:
-                return "xAI returned no transcript"
-            }
+        if let cloudError = error as? any CloudTranscriberError {
+            return cloudError.userMessage
         }
         let description = String(describing: error)
         if description.localizedCaseInsensitiveContains("invalidAudioData") {

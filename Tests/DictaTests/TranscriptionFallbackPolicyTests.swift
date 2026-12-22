@@ -36,5 +36,7 @@ import Testing
         #expect(!XAITranscriberError.rateLimited.isAuthFailure)
         #expect(!XAITranscriberError.serverError.isAuthFailure)
         #expect(!XAITranscriberError.emptyTranscript.isAuthFailure)
+        #expect(OpenRouterTranscriberError.insufficientCredits.isAuthFailure)
+        #expect(!OpenRouterTranscriberError.serverError.isAuthFailure)
     }
 }

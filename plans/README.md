@@ -19,6 +19,7 @@ Verification baseline at planning time: `swift build` clean;
 | 005  | Stop the pill's 60 Hz animation timer when the pill is hidden | P2 | S | — | TODO |
 | 006  | Retry the hotkey event tap after permissions are granted | P2 | S | — | TODO |
 | 007  | Serialize audio-converter access between the tap thread and stop() | P3 | S | — | TODO |
+| 008  | Add OpenRouter as a transcription provider (MAI-Transcribe 2.5); feature plan, added 2026-12-22 | P1 | M | — | DONE (62 tests pass; owner tried it in the running app 2026-12-22) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 

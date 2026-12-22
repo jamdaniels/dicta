@@ -1,14 +1,19 @@
 import Foundation
 import Security
 
-struct XAIAPIKeyStore: Sendable {
+struct APIKeyStore: Sendable {
     enum StoreError: Error {
         case unexpectedStatus(OSStatus)
         case invalidStoredData
     }
 
-    static let standard = XAIAPIKeyStore(
+    static let xai = APIKeyStore(
         service: "com.jamdaniels.dicta.xai",
+        account: "apiKey"
+    )
+
+    static let openRouter = APIKeyStore(
+        service: "com.jamdaniels.dicta.openrouter",
         account: "apiKey"
     )
 
