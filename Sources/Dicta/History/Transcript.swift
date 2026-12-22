@@ -10,6 +10,8 @@ struct Transcript: Codable, FetchableRecord, PersistableRecord, Identifiable, Eq
     var rawText: String?
     var wordCount: Int
     var durationSec: Double
+    /// Name of the saved audio in the recordings folder; nil when there is none.
+    var audioFileName: String?
 
     init(
         id: Int64? = nil,
@@ -17,7 +19,8 @@ struct Transcript: Codable, FetchableRecord, PersistableRecord, Identifiable, Eq
         text: String,
         rawText: String? = nil,
         wordCount: Int? = nil,
-        durationSec: Double
+        durationSec: Double,
+        audioFileName: String? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -25,6 +28,7 @@ struct Transcript: Codable, FetchableRecord, PersistableRecord, Identifiable, Eq
         self.rawText = rawText
         self.wordCount = wordCount ?? Self.countWords(in: text)
         self.durationSec = durationSec
+        self.audioFileName = audioFileName
     }
 
     static func countWords(in text: String) -> Int {

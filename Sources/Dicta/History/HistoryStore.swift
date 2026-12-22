@@ -17,8 +17,9 @@ final class HistoryStore: ObservableObject {
         var topWords: [TopWord] = []
     }
 
-    static let pageSize = 50
+    static let pageSize = 25
 
+    let recordingsDirectory: URL
     private let dbQueue: DatabaseQueue
     private var loadedLimit = HistoryStore.pageSize
     @Published private(set) var recent: [Transcript] = []
@@ -26,11 +27,14 @@ final class HistoryStore: ObservableObject {
 
     init(url: URL = AppPaths.historyDatabaseURL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        recordingsDirectory = url.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
         dbQueue = try DatabaseQueue(path: url.path)
         try migrator.migrate(dbQueue)
     }
 
     init(inMemory: Bool) throws {
+        recordingsDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Dicta-Recordings-\(UUID().uuidString)", isDirectory: true)
         dbQueue = try DatabaseQueue()
         try migrator.migrate(dbQueue)
     }
@@ -88,13 +92,30 @@ final class HistoryStore: ObservableObject {
                 table.add(column: "rawText", .text)
             }
         }
+        migrator.registerMigration("addAudioFileNameToTranscripts") { db in
+            try db.alter(table: "transcripts") { table in
+                table.add(column: "audioFileName", .text)
+            }
+        }
         return migrator
     }
 
     @discardableResult
-    func insert(text: String, rawText: String? = nil, durationSec: Double, createdAt: Date = Date()) throws -> Transcript {
+    func insert(
+        text: String,
+        rawText: String? = nil,
+        durationSec: Double,
+        audioFileName: String? = nil,
+        createdAt: Date = Date()
+    ) throws -> Transcript {
         let inserted = try dbQueue.write { db -> Transcript in
-            let transcript = Transcript(createdAt: createdAt, text: text, rawText: rawText, durationSec: durationSec)
+            let transcript = Transcript(
+                createdAt: createdAt,
+                text: text,
+                rawText: rawText,
+                durationSec: durationSec,
+                audioFileName: audioFileName
+            )
             try transcript.insert(db)
             return transcript
         }
@@ -143,7 +164,26 @@ final class HistoryStore: ObservableObject {
         _ = try dbQueue.write { db in
             try Transcript.filter(Column("createdAt") < cutoff).deleteAll(db)
         }
+        pruneRecordings(before: cutoff)
         try loadRecent()
+    }
+
+    /// Goes by file date rather than by row, so recordings that lost their row
+    /// (e.g. after a database recovery) are cleaned up too.
+    private func pruneRecordings(before cutoff: Date) {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: recordingsDirectory,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        for file in files {
+            guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  modified < cutoff else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    func recordingURL(for transcript: Transcript) -> URL? {
+        transcript.audioFileName.map { recordingsDirectory.appendingPathComponent($0) }
     }
 
     func todayWordCount(now: Date = Date(), calendar: Calendar = .current) throws -> Int {

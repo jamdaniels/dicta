@@ -1,0 +1,38 @@
+import AVFoundation
+
+/// Plays back one saved dictation at a time.
+@MainActor
+final class RecordingPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    @Published private(set) var playingURL: URL?
+    private var player: AVAudioPlayer?
+
+    func toggle(_ url: URL) {
+        let wasPlaying = playingURL == url
+        stop()
+        guard !wasPlaying else { return }
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.delegate = self
+            guard player.play() else { return }
+            self.player = player
+            playingURL = url
+        } catch {
+            AppLog.history.error("recording playback failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+        playingURL = nil
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let finished = ObjectIdentifier(player)
+        Task { @MainActor in
+            // Another recording may have started in the meantime.
+            guard let current = self.player, ObjectIdentifier(current) == finished else { return }
+            self.stop()
+        }
+    }
+}

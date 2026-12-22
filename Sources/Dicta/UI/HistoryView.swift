@@ -4,12 +4,13 @@ struct HistoryView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        HistoryList(store: state.historyStore)
+        HistoryList(store: state.historyStore, player: state.recordingPlayer)
     }
 }
 
 private struct HistoryList: View {
     @ObservedObject var store: HistoryStore
+    let player: RecordingPlayer
     @State private var searchText = ""
     @State private var searchResults: [Transcript] = []
 
@@ -35,7 +36,7 @@ private struct HistoryList: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(displayed) { transcript in
-                            TranscriptCard(transcript: transcript, store: store)
+                            TranscriptCard(transcript: transcript, store: store, player: player)
                         }
                         if store.hasMore, query.isEmpty {
                             Button("Load More") {
@@ -51,6 +52,7 @@ private struct HistoryList: View {
         }
         .searchable(text: $searchText, placement: .toolbar, prompt: "Search history")
         .task { try? store.loadRecent() }
+        .onDisappear { player.stop() }
         .onChange(of: query) { refreshSearch() }
         .onChange(of: store.recent) { refreshSearch() }
     }
@@ -72,6 +74,7 @@ private enum TranscriptDisplayVersion {
 private struct TranscriptCard: View {
     let transcript: Transcript
     let store: HistoryStore
+    @ObservedObject var player: RecordingPlayer
     @State private var isHovering = false
     @State private var isExpanded = false
     @State private var displayVersion: TranscriptDisplayVersion = .cleanedUp
@@ -93,6 +96,14 @@ private struct TranscriptCard: View {
         displayVersion == .cleanedUp ? transcript.wordCount : Transcript.countWords(in: displayedText)
     }
 
+    private var recordingURL: URL? {
+        store.recordingURL(for: transcript)
+    }
+
+    private var isPlaying: Bool {
+        recordingURL != nil && player.playingURL == recordingURL
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -106,6 +117,10 @@ private struct TranscriptCard: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Spacer()
+                if let recordingURL {
+                    PlayButton(isPlaying: isPlaying) { player.toggle(recordingURL) }
+                        .opacity(isHovering || isPlaying ? 1 : 0)
+                }
                 CopyButton { store.copy(text: displayedText) }
                     .opacity(isHovering ? 1 : 0)
                 if hasMultipleVersions {
@@ -153,6 +168,22 @@ private struct TranscriptCard: View {
                 displayVersion = .cleanedUp
             }
         }
+    }
+}
+
+private struct PlayButton: View {
+    let isPlaying: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                .foregroundStyle(.secondary)
+                .frame(width: 16, height: 16)
+        }
+        .buttonStyle(.borderless)
+        .help(isPlaying ? "Stop" : "Play recording")
+        .accessibilityLabel(isPlaying ? "Stop" : "Play recording")
     }
 }
 

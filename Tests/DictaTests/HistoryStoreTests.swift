@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import Dicta
@@ -30,6 +31,22 @@ import Testing
         try store.insert(text: "new", durationSec: 1, createdAt: now.addingTimeInterval(-29 * 24 * 60 * 60))
         try store.prune(now: now)
         #expect(try store.fetchRecent().map(\.text) == ["new"])
+    }
+
+    @Test func savedRecordingIsPlayableUntilPruned() throws {
+        let store = try HistoryStore(inMemory: true)
+        defer { try? FileManager.default.removeItem(at: store.recordingsDirectory) }
+        let samples = (0..<32_000).map { Float(sin(Double($0) * 2 * .pi * 440 / 16_000)) * 0.5 }
+        let fileName = try RecordingFile.write(samples: samples, to: store.recordingsDirectory)
+        try store.insert(text: "spoken", durationSec: 2, audioFileName: fileName)
+
+        let url = try #require(store.recordingURL(for: try store.fetchRecent()[0]))
+        #expect(abs(try AVAudioPlayer(contentsOf: url).duration - 2) < 0.2)
+
+        try store.prune()
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        try store.prune(now: Date().addingTimeInterval(31 * 24 * 60 * 60))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test func overviewStatsAggregatesTodayAndAverages() throws {

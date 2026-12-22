@@ -96,6 +96,7 @@ final class AppState: ObservableObject {
     let recorder = AudioRecorder()
     let pasteService = PasteService()
     let historyStore: HistoryStore
+    let recordingPlayer = RecordingPlayer()
     /// The default local model, and the fallback when a cloud provider fails.
     private let parakeetTranscriber: any Transcriber
     private let cohereTranscriber = CohereTranscriber()
@@ -439,6 +440,8 @@ final class AppState: ObservableObject {
         guard !isRecording else { return }
         if case .transcribing = recordingState { return }
         cancelMicTest()
+        // Keep the microphone from picking up a recording being played back.
+        recordingPlayer.stop()
         // Checking takes ~12 ms, so only do it when something was missing last
         // time; the state also refreshes whenever the app becomes active.
         if !permissions.allGranted { permissions.refresh() }
@@ -515,17 +518,17 @@ final class AppState: ObservableObject {
                 let result = try await transcribeWithSelectedProvider(samples: samples)
                 let elapsedMs = Int((ContinuousClock.now - started) / .milliseconds(1))
                 AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public) selected=\(source, privacy: .public) ms=\(elapsedMs, privacy: .public)")
-                await MainActor.run {
-                    if !result.text.isEmpty {
-                        pasteService.insert(result.text)
-                        _ = try? historyStore.insert(
-                            text: result.text,
-                            rawText: result.rawText?.isEmpty == false ? result.rawText : nil,
-                            durationSec: duration
-                        )
-                    }
-                    recordingState = .idle
-                    AppLog.transcription.info("transcription succeeded")
+                if !result.text.isEmpty { pasteService.insert(result.text) }
+                recordingState = .idle
+                AppLog.transcription.info("transcription succeeded")
+                if !result.text.isEmpty {
+                    let audioFileName = await saveRecording(samples)
+                    _ = try? historyStore.insert(
+                        text: result.text,
+                        rawText: result.rawText?.isEmpty == false ? result.rawText : nil,
+                        durationSec: duration,
+                        audioFileName: audioFileName
+                    )
                 }
             } catch {
                 await MainActor.run {
@@ -534,6 +537,19 @@ final class AppState: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Encodes off the main thread. A failure only costs the playback button.
+    private func saveRecording(_ samples: [Float]) async -> String? {
+        let directory = historyStore.recordingsDirectory
+        return await Task.detached(priority: .utility) {
+            do {
+                return try RecordingFile.write(samples: samples, to: directory)
+            } catch {
+                AppLog.history.error("saving recording failed: \(String(describing: error), privacy: .public)")
+                return nil
+            }
+        }.value
     }
 
     /// The selected provider and model, for logs.
