@@ -16,7 +16,7 @@ Use `./script/build_and_run.sh` for local app launches. It stages `dist/Dicta.ap
 
 ## Permissions
 
-Dicta needs Microphone, Accessibility, and Input Monitoring permissions. Open Dicta Settings from the menu-bar icon and use the Permissions tab to request or refresh status.
+Dicta needs Microphone, Accessibility, and Input Monitoring permissions. Open Settings from the menu-bar icon and use the Permissions section to request them.
 
 For the default Fn / Globe hotkey, open macOS Keyboard settings and set the Globe key action to "Do Nothing" when possible. macOS may otherwise also handle Globe key presses.
 
