@@ -1,5 +1,11 @@
 import Foundation
 
+/// Turns raw hotkey presses into recording commands.
+///
+/// Recording starts on the very first key-down so the app reacts instantly.
+/// What the press *means* is decided afterwards, while audio is already being
+/// captured: held past the double-press window it is push-to-talk, pressed
+/// twice it continues hands-free, and a lone tap is discarded.
 struct HotkeyEngine {
     enum Output: Equatable {
         case startRecording
@@ -9,35 +15,32 @@ struct HotkeyEngine {
 
     private enum Mode: Equatable {
         case idle
-        case pendingFirstTap(Date)
         case pressed(Date)
-        case pushToTalk
+        /// Released quickly; still recording until a second press or `timeout`.
+        case pendingSecondPress
         case handsFree
         case canceled
     }
 
-    private let doublePressWindow: TimeInterval
+    let doublePressWindow: TimeInterval = 0.350
     private var mode: Mode = .idle
 
-    init(doublePressWindow: TimeInterval = 0.350) {
-        self.doublePressWindow = doublePressWindow
-    }
+    /// True after a quick tap; the caller must then call `timeout()` once
+    /// `doublePressWindow` has passed.
+    var isAwaitingSecondPress: Bool { mode == .pendingSecondPress }
 
     mutating func keyDown(now: Date) -> [Output] {
         switch mode {
         case .idle:
             mode = .pressed(now)
-            return []
-        case let .pendingFirstTap(first) where now.timeIntervalSince(first) <= doublePressWindow:
-            mode = .handsFree
             return [.startRecording]
-        case .pendingFirstTap:
-            mode = .pressed(now)
+        case .pendingSecondPress:
+            mode = .handsFree
             return []
         case .handsFree:
             mode = .idle
             return [.stopAndTranscribe]
-        case .pressed, .pushToTalk, .canceled:
+        case .pressed, .canceled:
             return []
         }
     }
@@ -49,30 +52,30 @@ struct HotkeyEngine {
                 mode = .idle
                 return [.stopAndTranscribe]
             }
-            mode = .pendingFirstTap(now)
+            mode = .pendingSecondPress
             return []
-        case .pushToTalk:
-            mode = .idle
-            return [.stopAndTranscribe]
         case .canceled:
             mode = .idle
             return []
-        case .idle, .pendingFirstTap, .handsFree:
+        case .idle, .pendingSecondPress, .handsFree:
             return []
         }
     }
 
-    mutating func timeout(now: Date) -> [Output] {
-        switch mode {
-        case let .pressed(down) where now.timeIntervalSince(down) >= doublePressWindow:
-            mode = .pushToTalk
-            return [.startRecording]
-        case let .pendingFirstTap(tap) where now.timeIntervalSince(tap) > doublePressWindow:
-            mode = .idle
-            return []
-        default:
-            return []
-        }
+    /// The double-press window closed without a second press.
+    mutating func timeout() -> [Output] {
+        guard mode == .pendingSecondPress else { return [] }
+        mode = .idle
+        return [.cancelRecording]
+    }
+
+    /// Another key went down while a modifier-only hotkey is held. Right after
+    /// the press that means a shortcut such as Fn-Delete, not a dictation.
+    mutating func otherKeyDown(now: Date) -> [Output] {
+        guard case let .pressed(down) = mode,
+              now.timeIntervalSince(down) < doublePressWindow else { return [] }
+        mode = .canceled
+        return [.cancelRecording]
     }
 
     /// Returns the engine to idle; call when recording ends outside the
@@ -82,20 +85,17 @@ struct HotkeyEngine {
         mode = .idle
     }
 
-    mutating func escPressed(now: Date) -> [Output] {
+    mutating func escPressed() -> [Output] {
         switch mode {
-        case .pushToTalk:
+        case .pressed:
             mode = .canceled
             return [.cancelRecording]
-        case .handsFree:
+        case .pendingSecondPress, .handsFree:
             // The key is usually already up, so waiting for its release (as
             // .canceled does) would swallow the next press.
             mode = .idle
             return [.cancelRecording]
-        case .pressed:
-            mode = .canceled
-            return []
-        default:
+        case .idle, .canceled:
             return []
         }
     }

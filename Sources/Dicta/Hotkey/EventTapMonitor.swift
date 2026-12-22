@@ -4,6 +4,9 @@ import Foundation
 final class EventTapMonitor {
     var onHotkeyDown: (() -> Void)?
     var onHotkeyUp: (() -> Void)?
+    /// Another key was pressed while a modifier-only hotkey is held, e.g. the
+    /// Delete in Fn-Delete. The event still reaches the frontmost app.
+    var onOtherKeyDown: (() -> Void)?
     /// Called on the main thread from the tap callback. Returns true when the
     /// Esc press canceled an active dictation and must not reach the frontmost
     /// app; false lets the event pass through untouched.
@@ -80,6 +83,11 @@ final class EventTapMonitor {
     private func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if (type == .tapDisabledByTimeout || type == .tapDisabledByUserInput), let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: true)
+            // The release may have gone by while the tap was off; without this
+            // the hotkey would stay logically held.
+            if let activeSpec, !activeSpec.isPhysicallyDown {
+                releaseActiveHotkey()
+            }
             return Unmanaged.passUnretained(event)
         }
         if isSuspended {
@@ -97,8 +105,9 @@ final class EventTapMonitor {
             }
             // While the hotkey is held, swallow autorepeat events so they
             // neither retrigger the engine nor type into the focused app.
-            if let activeSpec, keyCode == activeSpec.keyCode {
-                return nil
+            if let activeSpec {
+                if keyCode == activeSpec.keyCode { return nil }
+                if activeSpec.keyCode == nil { onOtherKeyDown?() }
             }
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if activeSpec == nil, !isRepeat,

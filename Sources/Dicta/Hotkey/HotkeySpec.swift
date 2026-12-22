@@ -93,6 +93,16 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         }
     }
 
+    /// Whether the hotkey's key is down right now, independent of the event tap.
+    var isPhysicallyDown: Bool {
+        let code: UInt16
+        switch self {
+        case .fn: code = Self.fnKeyCode
+        case let .modifierKey(key), let .key(key), let .modifiedKey(_, key): code = key
+        }
+        return CGEventSource.keyState(.hidSystemState, key: code)
+    }
+
     var displayName: String {
         switch self {
         case .fn:

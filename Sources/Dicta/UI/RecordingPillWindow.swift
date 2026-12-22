@@ -3,98 +3,174 @@ import SwiftUI
 
 @MainActor
 final class RecordingPillWindow {
-    enum Phase: Equatable {
-        case recording
-        case transcribing
-        case message(String)
+    private lazy var panel = makePanel()
+    private let model = PillModel()
+    private var isHiding = false
+    private var noticeTask: Task<Void, Never>?
+    /// What to do once the current notice has been readable long enough.
+    private var afterNotice: (() -> Void)?
+
+    /// Builds and lays out the panel ahead of time so the first dictation
+    /// doesn't pay for it.
+    func prepare() {
+        panel.contentView?.layoutSubtreeIfNeeded()
     }
 
-    private var panel: NSPanel?
-    private let model = PillModel()
-
+    /// The response to the hotkey, so nothing may delay it.
     func showRecording(bandsProvider: @escaping @MainActor () -> [Float]) {
+        endNotice()
         model.bandsProvider = bandsProvider
-        model.phase = .recording
-        model.startAnimating()
+        model.showWaves(.recording, animated: false)
         present()
     }
 
     func showTranscribing() {
-        model.phase = .transcribing
-        model.startAnimating()
+        if noticeTask != nil {
+            afterNotice = { [weak self] in self?.showTranscribing() }
+            return
+        }
+        model.showWaves(.transcribing, animated: isShown)
         present()
     }
 
-    func showMessage(_ message: String) {
-        model.stopAnimating()
-        model.phase = .message(message)
+    func showMessage(_ message: String, systemImage: String = "mic.slash.fill") {
+        endNotice()
+        let content = PillMessage(text: message, systemImage: systemImage)
+        model.showMessage(content, animated: isShown)
         present()
+    }
+
+    /// Shows a message for two seconds. Transcribing or hiding in the meantime
+    /// waits until it is over; a new recording or an error replaces it at once.
+    func showNotice(_ message: String, systemImage: String) {
+        showMessage(message, systemImage: systemImage)
+        noticeTask = Task { [weak self] in
+            // Two seconds to read, plus the time the text takes to appear.
+            try? await Task.sleep(for: .seconds(2.2))
+            guard let self, !Task.isCancelled else { return }
+            let next = self.afterNotice
+            self.endNotice()
+            next?()
+        }
+    }
+
+    private func endNotice() {
+        noticeTask?.cancel()
+        noticeTask = nil
+        afterNotice = nil
     }
 
     func hide() {
-        model.stopAnimating()
-        panel?.orderOut(nil)
+        if noticeTask != nil {
+            afterNotice = { [weak self] in self?.hide() }
+            return
+        }
+        guard isShown else { return }
+        isHiding = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated { self?.finishHiding() }
+        }
+    }
+
+    private func finishHiding() {
+        // Shown again while fading out.
+        guard isHiding else { return }
+        isHiding = false
+        panel.orderOut(nil)
+        model.reset()
+        // Render the reset state now, so the next appearance animates from it.
+        panel.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    private var isShown: Bool {
+        panel.isVisible && !isHiding
     }
 
     private func present() {
-        let width = width(for: model.phase)
-        if panel == nil {
-            let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: width, height: PillMetrics.height),
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            panel.isFloatingPanel = true
-            panel.level = .statusBar
-            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.backgroundColor = .clear
-            panel.isOpaque = false
-            panel.hasShadow = true
-            panel.ignoresMouseEvents = true
-            panel.contentView = NSHostingView(rootView: RecordingPillView(model: model))
-            self.panel = panel
-        }
-        resize(width: width)
+        let isAppearing = !isShown
+        if !panel.isVisible { panel.alphaValue = 0 }
+        isHiding = false
         position()
-        panel?.orderFrontRegardless()
-    }
-
-    private func resize(width: CGFloat) {
-        guard let panel else { return }
-        var frame = panel.frame
-        frame.size = NSSize(width: width, height: PillMetrics.height)
-        panel.setFrame(frame, display: true)
-    }
-
-    private func width(for phase: Phase) -> CGFloat {
-        switch phase {
-        case .recording, .transcribing:
-            return PillMetrics.visualizerWidth
-        case let .message(message):
-            let textWidth = ceil((message as NSString).size(withAttributes: [
-                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-            ]).width)
-            return max(PillMetrics.visualizerWidth, textWidth + PillMetrics.messageHorizontalPadding)
+        panel.orderFrontRegardless()
+        guard isAppearing else { return }
+        model.appear()
+        // Also takes over from a fade-out that is still running.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = PillMetrics.appearDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
         }
+    }
+
+    private func makePanel() -> NSPanel {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: PillMetrics.panelWidth, height: PillMetrics.height),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        // The system's default panel fade would delay the pill.
+        panel.animationBehavior = .none
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        let hostingView = NSHostingView(rootView: RecordingPillView(model: model))
+        // The panel stays wide and transparent; only the capsule in it resizes.
+        hostingView.sizingOptions = []
+        panel.contentView = hostingView
+        model.onShapeChange = { [weak panel] in panel?.invalidateShadow() }
+        return panel
     }
 
     private func position() {
-        guard let panel else { return }
         let screen = NSScreen.main ?? NSScreen.screens.first
         guard let frame = screen?.visibleFrame else { return }
-        let x = frame.midX - panel.frame.width / 2
-        let y = frame.minY + 48
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        let width = max(PillMetrics.panelWidth, model.width)
+        let origin = NSPoint(x: frame.midX - width / 2, y: frame.minY + 48)
+        panel.setFrame(NSRect(origin: origin, size: NSSize(width: width, height: PillMetrics.height)), display: true)
+    }
+}
+
+private struct PillMessage {
+    let text: String
+    let systemImage: String
+
+    var width: CGFloat {
+        let textWidth = ceil((text as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        ]).width)
+        return max(PillMetrics.visualizerWidth, textWidth + PillMetrics.messageHorizontalPadding)
     }
 }
 
 @MainActor
 private final class PillModel: ObservableObject {
-    @Published var phase: RecordingPillWindow.Phase = .recording
-    @Published private(set) var levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
-    var bandsProvider: (@MainActor () -> [Float])?
+    enum Waves {
+        case recording
+        case transcribing
+    }
 
+    @Published private(set) var waves: Waves = .recording
+    @Published private(set) var levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+    /// Kept while it fades out.
+    @Published private(set) var message: PillMessage?
+    @Published private(set) var width = PillMetrics.visualizerWidth
+    @Published private(set) var scale = PillMetrics.hiddenScale
+    @Published private(set) var wavesVisibility = 1.0
+    @Published private(set) var messageVisibility = 0.0
+    var bandsProvider: (@MainActor () -> [Float])?
+    /// Called on every frame while the capsule may be changing size.
+    var onShapeChange: (() -> Void)?
+
+    private var isShowingMessage: Bool { messageVisibility == 1 }
+    private var shapeChangesUntil = Date.distantPast
     private var timer: Timer?
     private let attackSpeed: Float = 0.72
     private let releaseSpeed: Float = 0.3
@@ -111,9 +187,61 @@ private final class PillModel: ObservableObject {
         }
     }()
 
-    /// Runs the 60 fps timer only while bars are on screen, so the hidden panel
-    /// never wakes the app.
-    func startAnimating() {
+    /// Pops up to full size; the panel fades in alongside.
+    func appear() {
+        animate(.easeOut(duration: PillMetrics.appearDuration), if: !reduceMotion) { scale = 1 }
+        shapeChangesUntil = Date().addingTimeInterval(0.3)
+    }
+
+    /// Coming from a message: the text blurs away, the pill shrinks, and the
+    /// waves return.
+    func showWaves(_ waves: Waves, animated: Bool) {
+        self.waves = waves
+        let animated = animated && isShowingMessage
+        animate(.easeIn(duration: 0.1), if: animated) { messageVisibility = 0 }
+        resize(to: PillMetrics.visualizerWidth, delay: 0.05, animated: animated)
+        animate(.easeOut(duration: 0.14).delay(0.15), if: animated) { wavesVisibility = 1 }
+        startTimer()
+    }
+
+    /// The pill extends, the waves disappear, and the text comes into focus.
+    func showMessage(_ message: PillMessage, animated: Bool) {
+        let animated = animated && !isShowingMessage
+        self.message = message
+        resize(to: message.width, delay: 0, animated: animated)
+        animate(.easeOut(duration: 0.08).delay(0.05), if: animated) { wavesVisibility = 0 }
+        animate(.easeOut(duration: 0.16).delay(0.12), if: animated) { messageVisibility = 1 }
+        startTimer()
+    }
+
+    /// Back to the state the next recording starts from.
+    func reset() {
+        stopTimer()
+        levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+        waves = .recording
+        message = nil
+        width = PillMetrics.visualizerWidth
+        scale = PillMetrics.hiddenScale
+        wavesVisibility = 1
+        messageVisibility = 0
+    }
+
+    private func resize(to newWidth: CGFloat, delay: TimeInterval, animated: Bool) {
+        animate(.smooth(duration: 0.2).delay(delay), if: animated && !reduceMotion) { width = newWidth }
+        shapeChangesUntil = Date().addingTimeInterval(animated ? 0.6 : 0.1)
+    }
+
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func animate(_ animation: Animation, if animated: Bool, _ change: () -> Void) {
+        withAnimation(animated ? animation : nil, change)
+    }
+
+    /// Runs the 60 fps timer only while something moves, so neither the hidden
+    /// panel nor a resting message wakes the app.
+    private func startTimer() {
         guard timer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -122,18 +250,27 @@ private final class PillModel: ObservableObject {
         self.timer = timer
     }
 
-    func stopAnimating() {
+    private func stopTimer() {
         timer?.invalidate()
         timer = nil
-        levels = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
     }
 
     private func tick() {
+        let isChangingShape = Date() < shapeChangesUntil
+        if isChangingShape { onShapeChange?() }
+
         // Work on a copy so each frame publishes once, and not at all in silence.
         var levels = levels
-        switch phase {
-        case .recording:
-            let targets = bandsProvider?() ?? []
+        if waves == .transcribing, !isShowingMessage {
+            // A soft traveling wave signals "working" without audio input.
+            let time = Date().timeIntervalSinceReferenceDate
+            for index in levels.indices {
+                let wave = (sin(time * transcribingWaveSpeed - Double(index) * 0.9) + 1) / 2
+                levels[index] = Float(transcribingWaveBase + wave * transcribingWaveAmplitude)
+            }
+        } else {
+            // Under a message the bars settle back to dots while they fade.
+            let targets = isShowingMessage ? [] : bandsProvider?() ?? []
             for index in levels.indices {
                 let band = Self.displayBand[index]
                 let target = band < targets.count ? targets[band] : 0
@@ -143,17 +280,9 @@ private final class PillModel: ObservableObject {
                 levels[index] += (target - levels[index]) * factor
                 if levels[index] < 0.02 { levels[index] = 0 }
             }
-        case .transcribing:
-            // A soft traveling wave signals "working" without audio input.
-            let time = Date().timeIntervalSinceReferenceDate
-            for index in levels.indices {
-                let wave = (sin(time * transcribingWaveSpeed - Double(index) * 0.9) + 1) / 2
-                levels[index] = Float(transcribingWaveBase + wave * transcribingWaveAmplitude)
-            }
-        case .message:
-            break
         }
         if levels != self.levels { self.levels = levels }
+        if isShowingMessage, !isChangingShape, levels.allSatisfy({ $0 == 0 }) { stopTimer() }
     }
 }
 
@@ -167,35 +296,40 @@ private enum PillMetrics {
     static let visualizerWidth: CGFloat = CGFloat(SpectrumAnalyzer.bandCount) * dotSize
         + CGFloat(SpectrumAnalyzer.bandCount - 1) * spacing + 26
     static let messageHorizontalPadding: CGFloat = 48
+    static let panelWidth: CGFloat = 520
+    static let messageBlur: CGFloat = 6
+    static let appearDuration: TimeInterval = 0.14
+    static let hiddenScale: CGFloat = 0.8
 }
 
 private struct RecordingPillView: View {
     @ObservedObject fileprivate var model: PillModel
 
     var body: some View {
-        Group {
-            switch model.phase {
-            case .recording, .transcribing:
-                HStack(spacing: PillMetrics.spacing) {
-                    ForEach(model.levels.indices, id: \.self) { index in
-                        Capsule()
-                            .fill(model.phase == .recording ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                            .frame(width: PillMetrics.dotSize, height: height(for: index))
-                    }
+        ZStack {
+            HStack(spacing: PillMetrics.spacing) {
+                ForEach(model.levels.indices, id: \.self) { index in
+                    Capsule()
+                        .fill(model.waves == .recording ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                        .frame(width: PillMetrics.dotSize, height: height(for: index))
                 }
-                .frame(width: PillMetrics.visualizerWidth)
-            case let .message(message):
-                Label(message, systemImage: "mic.slash.fill")
+            }
+            .opacity(model.wavesVisibility)
+            if let message = model.message {
+                Label(message.text, systemImage: message.systemImage)
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.primary)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 14)
+                    .fixedSize()
+                    .blur(radius: (1 - model.messageVisibility) * PillMetrics.messageBlur)
+                    .opacity(model.messageVisibility)
             }
         }
-        .frame(maxHeight: .infinity)
-        .frame(height: PillMetrics.height)
+        .frame(width: model.width, height: PillMetrics.height)
+        .clipShape(Capsule())
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
+        .scaleEffect(model.scale)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func height(for index: Int) -> CGFloat {

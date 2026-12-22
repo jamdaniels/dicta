@@ -3,75 +3,78 @@ import Testing
 @testable import Dicta
 
 @Suite struct HotkeyEngineTests {
-    @Test func holdReleaseStartsAndStops() {
+    private let t = Date()
+
+    @Test func holdStartsOnPressAndStopsOnRelease() {
         var engine = HotkeyEngine()
-        let start = Date()
-        #expect(engine.keyDown(now: start) == [])
-        #expect(engine.timeout(now: start.addingTimeInterval(0.36)) == [.startRecording])
-        #expect(engine.keyUp(now: start.addingTimeInterval(0.7)) == [.stopAndTranscribe])
+        #expect(engine.keyDown(now: t) == [.startRecording])
+        #expect(engine.keyUp(now: t.addingTimeInterval(0.7)) == [.stopAndTranscribe])
     }
 
-    @Test func doublePressTogglesOnAndOff() {
+    @Test func doublePressKeepsRecordingUntilNextPress() {
         var engine = HotkeyEngine()
-        let t = Date()
-        #expect(engine.keyDown(now: t) == [])
+        #expect(engine.keyDown(now: t) == [.startRecording])
         #expect(engine.keyUp(now: t.addingTimeInterval(0.05)) == [])
-        #expect(engine.keyDown(now: t.addingTimeInterval(0.2)) == [.startRecording])
-        #expect(engine.keyDown(now: t.addingTimeInterval(0.5)) == [.stopAndTranscribe])
+        #expect(engine.isAwaitingSecondPress)
+        #expect(engine.keyDown(now: t.addingTimeInterval(0.2)) == [])
+        #expect(engine.keyUp(now: t.addingTimeInterval(0.25)) == [])
+        #expect(engine.timeout() == [])
+        #expect(engine.keyDown(now: t.addingTimeInterval(60)) == [.stopAndTranscribe])
+        #expect(engine.keyUp(now: t.addingTimeInterval(60.1)) == [])
     }
 
-    @Test func singleShortTapDoesNothing() {
+    @Test func singleShortTapIsDiscarded() {
         var engine = HotkeyEngine()
-        let t = Date()
-        #expect(engine.keyDown(now: t) == [])
-        #expect(engine.keyUp(now: t.addingTimeInterval(0.04)) == [])
-        #expect(engine.timeout(now: t.addingTimeInterval(0.5)) == [])
+        _ = engine.keyDown(now: t)
+        _ = engine.keyUp(now: t.addingTimeInterval(0.04))
+        #expect(engine.timeout() == [.cancelRecording])
+        #expect(engine.keyDown(now: t.addingTimeInterval(1)) == [.startRecording])
     }
 
     @Test func resetAfterExternalStopAllowsNewCycle() {
         var engine = HotkeyEngine()
-        let t = Date()
         _ = engine.keyDown(now: t)
         _ = engine.keyUp(now: t.addingTimeInterval(0.05))
-        #expect(engine.keyDown(now: t.addingTimeInterval(0.2)) == [.startRecording])
+        _ = engine.keyDown(now: t.addingTimeInterval(0.2))
         // Recording ends outside the engine (auto-stop at max duration).
         engine.reset()
         // The next press must start a new cycle, not act as a hands-free stop.
-        #expect(engine.keyDown(now: t.addingTimeInterval(1.0)) == [])
-        #expect(engine.timeout(now: t.addingTimeInterval(1.4)) == [.startRecording])
+        #expect(engine.keyDown(now: t.addingTimeInterval(1)) == [.startRecording])
     }
 
-    @Test func escapeCancelsRecording() {
+    @Test func escapeWhileHoldingCancelsAndIgnoresRelease() {
         var engine = HotkeyEngine()
-        let t = Date()
         _ = engine.keyDown(now: t)
-        _ = engine.timeout(now: t.addingTimeInterval(0.36))
-        #expect(engine.escPressed(now: t.addingTimeInterval(0.5)) == [.cancelRecording])
+        #expect(engine.escPressed() == [.cancelRecording])
+        #expect(engine.keyUp(now: t.addingTimeInterval(0.7)) == [])
+        #expect(engine.keyDown(now: t.addingTimeInterval(1)) == [.startRecording])
     }
 
     @Test func escapeWhileIdleProducesNoOutputs() {
         var engine = HotkeyEngine()
-        #expect(engine.escPressed(now: Date()) == [])
+        #expect(engine.escPressed() == [])
     }
 
     @Test func escapeDuringHandsFreeCancels() {
         var engine = HotkeyEngine()
-        let t = Date()
         _ = engine.keyDown(now: t)
         _ = engine.keyUp(now: t.addingTimeInterval(0.05))
-        _ = engine.keyDown(now: t.addingTimeInterval(0.2))   // double-press → hands-free
-        #expect(engine.escPressed(now: t.addingTimeInterval(0.5)) == [.cancelRecording])
-        // The very next hold must start a new dictation.
-        #expect(engine.keyDown(now: t.addingTimeInterval(1.0)) == [])
-        #expect(engine.timeout(now: t.addingTimeInterval(1.4)) == [.startRecording])
+        _ = engine.keyDown(now: t.addingTimeInterval(0.2))
+        _ = engine.keyUp(now: t.addingTimeInterval(0.25))
+        #expect(engine.escPressed() == [.cancelRecording])
+        // The very next press must start a new dictation.
+        #expect(engine.keyDown(now: t.addingTimeInterval(1)) == [.startRecording])
     }
 
-    @Test func escapeWhilePressedPassesThroughButCancelsPendingPress() {
-        var engine = HotkeyEngine()
-        let t = Date()
-        _ = engine.keyDown(now: t)
-        #expect(engine.escPressed(now: t.addingTimeInterval(0.1)) == [])
-        // The canceled press must not start a recording on timeout.
-        #expect(engine.timeout(now: t.addingTimeInterval(0.4)) == [])
+    @Test func otherKeyCancelsOnlyRightAfterPress() {
+        var shortcut = HotkeyEngine()
+        _ = shortcut.keyDown(now: t)
+        #expect(shortcut.otherKeyDown(now: t.addingTimeInterval(0.1)) == [.cancelRecording])
+        #expect(shortcut.keyUp(now: t.addingTimeInterval(0.2)) == [])
+
+        var dictation = HotkeyEngine()
+        _ = dictation.keyDown(now: t)
+        #expect(dictation.otherKeyDown(now: t.addingTimeInterval(1)) == [])
+        #expect(dictation.keyUp(now: t.addingTimeInterval(2)) == [.stopAndTranscribe])
     }
 }

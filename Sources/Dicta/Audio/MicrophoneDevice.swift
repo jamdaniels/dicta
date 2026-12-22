@@ -13,9 +13,8 @@ struct MicrophoneDevice: Identifiable, Equatable {
         allInputDevices().first { $0.uid == uid }?.id
     }
 
-    static func defaultInputDevice() -> MicrophoneDevice? {
+    static func defaultInputDevice(in devices: [MicrophoneDevice] = allInputDevices()) -> MicrophoneDevice? {
         guard let defaultID = defaultInputDeviceID() else { return nil }
-        let devices = allInputDevices()
         return devices.first { $0.id == defaultID } ?? devices.first
     }
 
@@ -121,6 +120,12 @@ struct MicrophoneDevice: Identifiable, Equatable {
 struct MicrophoneSelectionPolicy {
     let devices: [MicrophoneDevice]
     let defaultDevice: MicrophoneDevice?
+
+    /// The policy for the devices connected right now.
+    static func current() -> Self {
+        let devices = MicrophoneDevice.allInputDevices()
+        return Self(devices: devices, defaultDevice: MicrophoneDevice.defaultInputDevice(in: devices))
+    }
 
     func repairedSelection(from storedUID: String) -> String {
         if let selected = devices.first(where: { $0.uid == storedUID }) {

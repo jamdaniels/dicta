@@ -25,7 +25,21 @@ final class AppState: ObservableObject {
         var error: String?
     }
 
-    @Published var recordingState: RecordingState = .idle
+    /// The pill always mirrors this state.
+    @Published private(set) var recordingState: RecordingState = .idle {
+        didSet {
+            switch recordingState {
+            case .idle:
+                pillWindow.hide()
+            case .recording:
+                pillWindow.showRecording(bandsProvider: { [weak self] in self?.recorder.bandLevels ?? [] })
+            case .transcribing:
+                pillWindow.showTranscribing()
+            case let .failed(message):
+                pillWindow.showMessage(message)
+            }
+        }
+    }
     @Published var selectedSection: MainSection = .overview
     @Published var modelState: ModelState = .notDownloaded
     @Published var micTestState: MicTestState = .idle
@@ -87,10 +101,11 @@ final class AppState: ObservableObject {
     private var hotkeyEngine = HotkeyEngine()
     private var modelDownloadTask: Task<Void, Never>?
     private var micTestTask: Task<Void, Never>?
-    private var holdTimer: Timer?
     private var tapTimer: Timer?
     private var pruneTimer: Timer?
-    private var startDate: Date?
+    /// Identifies the current dictation. Recorder callbacks arrive later, so
+    /// they compare against this to ignore a dictation that already ended.
+    private var recordingSession = 0
     private var permissionsObserver: AnyCancellable?
 
     init(localTranscriber: any Transcriber = FluidAudioTranscriber()) {
@@ -168,6 +183,7 @@ final class AppState: ObservableObject {
 
     func startServices() {
         refreshMicrophoneSelection()
+        pillWindow.prepare()
         eventTap.start()
         // The tap can't be created until both permissions are granted, so try
         // again when a refresh finds them. start() does nothing if it's running.
@@ -265,18 +281,13 @@ final class AppState: ObservableObject {
     }
 
     func refreshMicrophoneSelection() {
-        let devices = MicrophoneDevice.allInputDevices()
-        let policy = MicrophoneSelectionPolicy(
-            devices: devices,
-            defaultDevice: MicrophoneDevice.defaultInputDevice()
-        )
-        selectedMicrophoneUID = policy.repairedSelection(from: selectedMicrophoneUID)
+        selectedMicrophoneUID = MicrophoneSelectionPolicy.current().repairedSelection(from: selectedMicrophoneUID)
     }
 
     func cancelRecording() {
+        recordingSession += 1
         recorder.cancel()
         recordingState = .idle
-        pillWindow.hide()
         AppLog.recording.info("recording canceled")
     }
 
@@ -284,6 +295,7 @@ final class AppState: ObservableObject {
         eventTap.update(specs: hotkeySpecs)
         eventTap.onHotkeyDown = { [weak self] in Task { @MainActor in self?.handleKeyDown() } }
         eventTap.onHotkeyUp = { [weak self] in Task { @MainActor in self?.handleKeyUp() } }
+        eventTap.onOtherKeyDown = { [weak self] in Task { @MainActor in self?.handleOtherKeyDown() } }
         // The tap callback runs on the main run loop (EventTapMonitor adds its
         // source to CFRunLoopGetMain()), so hopping via assumeIsolated is safe and
         // lets the tap know synchronously whether Esc was consumed.
@@ -294,13 +306,14 @@ final class AppState: ObservableObject {
             }
         }
         recorder.onAutoStop = { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                // The engine still thinks the hotkey session is active; reset
-                // it so the next press starts a new dictation.
-                self.hotkeyEngine.reset()
-                self.stopAndTranscribe()
-            }
+            guard let self, self.isRecording else { return }
+            // The engine still thinks the hotkey session is active; reset
+            // it so the next press starts a new dictation.
+            self.hotkeyEngine.reset()
+            self.pillWindow.showNotice("Maximum length reached", systemImage: "timer")
+            self.stopAndTranscribe()
+            // The user may be talking without watching the screen.
+            NSSound.beep()
         }
     }
 
@@ -311,52 +324,50 @@ final class AppState: ObservableObject {
     }
 
     private func handleKeyDown() {
-        for output in hotkeyEngine.keyDown(now: Date()) { apply(output) }
-        scheduleHoldTimer()
+        tapTimer?.invalidate()
+        apply(hotkeyEngine.keyDown(now: Date()))
     }
 
     private func handleKeyUp() {
-        holdTimer?.invalidate()
-        for output in hotkeyEngine.keyUp(now: Date()) { apply(output) }
-        scheduleTapTimer()
+        apply(hotkeyEngine.keyUp(now: Date()))
+        if hotkeyEngine.isAwaitingSecondPress { scheduleTapTimer() }
+    }
+
+    private func handleOtherKeyDown() {
+        apply(hotkeyEngine.otherKeyDown(now: Date()))
     }
 
     /// Returns true when Esc canceled an active dictation (the keystroke must
     /// then be swallowed rather than delivered to the frontmost app).
     private func handleEscape() -> Bool {
-        let outputs = hotkeyEngine.escPressed(now: Date())
-        for output in outputs { apply(output) }
+        let outputs = hotkeyEngine.escPressed()
+        apply(outputs)
         return outputs.contains(.cancelRecording)
-    }
-
-    private func scheduleHoldTimer() {
-        holdTimer?.invalidate()
-        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.350, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                for output in self.hotkeyEngine.timeout(now: Date()) { self.apply(output) }
-            }
-        }
     }
 
     private func scheduleTapTimer() {
         tapTimer?.invalidate()
-        tapTimer = Timer.scheduledTimer(withTimeInterval: 0.360, repeats: false) { [weak self] _ in
-            Task { @MainActor in
+        let timer = Timer(timeInterval: hotkeyEngine.doublePressWindow, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
                 guard let self else { return }
-                for output in self.hotkeyEngine.timeout(now: Date()) { self.apply(output) }
+                self.apply(self.hotkeyEngine.timeout())
             }
         }
+        // .common so an open menu can't hold up discarding a stray tap.
+        RunLoop.main.add(timer, forMode: .common)
+        tapTimer = timer
     }
 
-    private func apply(_ output: HotkeyEngine.Output) {
-        switch output {
-        case .startRecording:
-            startRecording()
-        case .stopAndTranscribe:
-            stopAndTranscribe()
-        case .cancelRecording:
-            cancelRecording()
+    private func apply(_ outputs: [HotkeyEngine.Output]) {
+        for output in outputs {
+            switch output {
+            case .startRecording:
+                startRecording()
+            case .stopAndTranscribe:
+                stopAndTranscribe()
+            case .cancelRecording:
+                cancelRecording()
+            }
         }
     }
 
@@ -365,29 +376,37 @@ final class AppState: ObservableObject {
     /// whole capture path without involving the model.
     func runMicTest() {
         guard !isRecording, micTestTask == nil else { return }
-        guard let deviceID = resolveInputDeviceID() else {
-            micTestState = .failed("No microphone selected")
-            AppLog.recording.error("mic test blocked: no selected microphone")
-            return
-        }
-        do {
-            try recorder.start(deviceID: deviceID)
-        } catch {
-            micTestState = .failed("Could not start the microphone")
-            AppLog.recording.error("mic test start failed: \(String(describing: error), privacy: .public)")
-            return
-        }
         micTestState = .running(level: 0)
         micTestTask = Task { [weak self] in
+            // Canceled at any await: a dictation took over and reset the state.
+            guard let self, !Task.isCancelled else { return }
+            let startResult = await withCheckedContinuation { continuation in
+                self.recorder.start(preferredUID: self.selectedMicrophoneUID) { continuation.resume(returning: $0) }
+            }
+            guard !Task.isCancelled else { return }
+            switch startResult {
+            case let .success(uid):
+                self.selectedMicrophoneUID = uid
+            case let .failure(error):
+                AppLog.recording.error("mic test start failed: \(String(describing: error), privacy: .public)")
+                if case AudioRecorder.RecorderError.noInputDevice = error {
+                    self.micTestState = .failed("No microphone selected")
+                } else {
+                    self.micTestState = .failed("Could not start the microphone")
+                }
+                self.micTestTask = nil
+                return
+            }
             let started = Date()
-            while Date().timeIntervalSince(started) < 3, !Task.isCancelled {
+            while Date().timeIntervalSince(started) < 3 {
                 try? await Task.sleep(for: .milliseconds(50))
-                // Canceled mid-sleep: a dictation took over and reset the state.
-                guard let self, !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return }
                 self.micTestState = .running(level: self.recorder.rmsLevel)
             }
-            guard let self, !Task.isCancelled else { return }
-            let samples = self.recorder.stop()
+            let samples = await withCheckedContinuation { continuation in
+                self.recorder.stop { continuation.resume(returning: $0) }
+            }
+            guard !Task.isCancelled else { return }
             let peak = AudioRecorder.peakMagnitude(samples)
             AppLog.recording.notice("mic test samples=\(samples.count, privacy: .public) peak=\(peak, privacy: .public)")
             self.micTestState = peak >= 0.001 ? .passed : .failed("No audio detected from this input")
@@ -399,7 +418,7 @@ final class AppState: ObservableObject {
         guard micTestTask != nil else { return }
         micTestTask?.cancel()
         micTestTask = nil
-        _ = recorder.stop()
+        recorder.cancel()
         micTestState = .idle
     }
 
@@ -413,50 +432,63 @@ final class AppState: ObservableObject {
         guard !isRecording else { return }
         if case .transcribing = recordingState { return }
         cancelMicTest()
-        permissions.refresh()
-        guard permissions.microphone == .granted, permissions.accessibility == .granted, permissions.inputMonitoring == .granted else {
+        // Checking takes ~12 ms, so only do it when something was missing last
+        // time; the state also refreshes whenever the app becomes active.
+        if !permissions.allGranted { permissions.refresh() }
+        guard permissions.allGranted else {
             selectedSection = .settings
             openMainWindow()
             return
         }
-        do {
-            startDate = Date()
-            guard let deviceID = resolveInputDeviceID() else {
-                showMissingMicrophone()
-                return
+        // Show the indicator right away; the microphone opens in the background
+        // and the cue plays once it is actually capturing.
+        recordingSession += 1
+        let session = recordingSession
+        let pressedAt = Date()
+        recordingState = .recording(startedAt: pressedAt)
+        recorder.start(preferredUID: selectedMicrophoneUID) { [weak self] result in
+            guard let self, session == self.recordingSession else { return }
+            switch result {
+            case let .success(uid):
+                if uid != self.selectedMicrophoneUID { self.selectedMicrophoneUID = uid }
+                if self.playStartSound, self.isRecording { SoundPlayer.play(self.recordingCue) }
+                let elapsedMs = Int(Date().timeIntervalSince(pressedAt) * 1000)
+                AppLog.recording.info("recording started ms=\(elapsedMs, privacy: .public)")
+            case let .failure(error):
+                self.recordingDidFailToStart(error)
             }
-            do {
-                try recorder.start(deviceID: deviceID)
-            } catch AudioRecorder.RecorderError.deviceSelectionFailed {
-                guard let fallback = MicrophoneDevice.defaultInputDevice() else {
-                    showMissingMicrophone()
-                    return
-                }
-                selectedMicrophoneUID = fallback.uid
-                try recorder.start(deviceID: fallback.id)
-            }
-            recordingState = .recording(startedAt: startDate ?? Date())
-            pillWindow.showRecording(bandsProvider: { [weak self] in self?.recorder.bandLevels ?? [] })
-            if playStartSound {
-                SoundPlayer.play(recordingCue)
-            }
-            AppLog.recording.info("recording started")
-        } catch {
-            AppLog.recording.error("recording start failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func recordingDidFailToStart(_ error: any Error) {
+        recordingSession += 1
+        hotkeyEngine.reset()
+        AppLog.recording.error("recording start failed: \(String(describing: error), privacy: .public)")
+        if case AudioRecorder.RecorderError.noInputDevice = error {
+            selectedSection = .settings
+            fail(withMessage: "No mic selected")
+        } else {
             fail(withMessage: "Could not start the microphone")
         }
     }
 
     private func stopAndTranscribe() {
-        guard isRecording else { return }
-        let duration = Date().timeIntervalSince(startDate ?? Date())
-        let samples = recorder.stop()
+        guard case let .recording(startedAt) = recordingState else { return }
+        let duration = Date().timeIntervalSince(startedAt)
+        let session = recordingSession
+        recordingState = .transcribing
+        recorder.stop { [weak self] samples in
+            guard let self, session == self.recordingSession else { return }
+            self.transcribe(samples: samples, duration: duration)
+        }
+    }
+
+    private func transcribe(samples: [Float], duration: TimeInterval) {
         AppLog.recording.info("recording stopped samples=\(samples.count, privacy: .public)")
 
         // Under ~0.1s of audio can't contain speech; don't bother the model.
         guard samples.count >= 1600 else {
             recordingState = .idle
-            pillWindow.hide()
             return
         }
         // A dictation whose loudest moment is this quiet contains no speech;
@@ -468,9 +500,6 @@ final class AppState: ObservableObject {
             fail(withMessage: "No audio detected — test your microphone in Settings")
             return
         }
-
-        recordingState = .transcribing
-        pillWindow.showTranscribing()
 
         Task {
             do {
@@ -489,7 +518,6 @@ final class AppState: ObservableObject {
                         )
                     }
                     recordingState = .idle
-                    pillWindow.hide()
                     AppLog.transcription.info("transcription succeeded")
                 }
             } catch {
@@ -560,33 +588,11 @@ final class AppState: ObservableObject {
 
     private func fail(withMessage message: String) {
         recordingState = .failed(message)
-        pillWindow.showMessage(message)
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(6))
             guard let self, case .failed = self.recordingState else { return }
             self.recordingState = .idle
-            self.pillWindow.hide()
         }
-    }
-
-    private func showMissingMicrophone() {
-        selectedSection = .settings
-        AppLog.recording.error("recording blocked: no selected microphone")
-        fail(withMessage: "No mic selected")
-    }
-
-    /// Resolves the stored microphone UID to a current device ID. If the
-    /// selected UID is empty or gone, repair it to the default device when one
-    /// is available; otherwise return nil so recording can be blocked clearly.
-    private func resolveInputDeviceID() -> AudioDeviceID? {
-        let devices = MicrophoneDevice.allInputDevices()
-        let policy = MicrophoneSelectionPolicy(
-            devices: devices,
-            defaultDevice: MicrophoneDevice.defaultInputDevice()
-        )
-        selectedMicrophoneUID = policy.repairedSelection(from: selectedMicrophoneUID)
-        guard !selectedMicrophoneUID.isEmpty else { return nil }
-        return policy.selectedDeviceID(for: selectedMicrophoneUID)
     }
 
     private func refreshAPIKeyStatus(for provider: TranscriptionProvider) {

@@ -18,6 +18,10 @@ final class PermissionsService: ObservableObject {
     @Published private(set) var accessibility: PermissionState = .unknown
     @Published private(set) var inputMonitoring: PermissionState = .unknown
 
+    var allGranted: Bool {
+        microphone == .granted && accessibility == .granted && inputMonitoring == .granted
+    }
+
     private nonisolated(unsafe) var activationObserver: NSObjectProtocol?
 
     // String value of kAXTrustedCheckOptionPrompt; the C global is not concurrency-safe to reference.

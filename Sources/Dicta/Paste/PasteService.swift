@@ -21,8 +21,16 @@ struct PastePolicy {
     }
 }
 
+@MainActor
 final class PasteService {
+    /// How long the target app gets to read the transcript. Restoring too
+    /// early makes a busy app paste the old clipboard instead.
+    private static let restoreDelay: Duration = .seconds(1)
+    /// Asks clipboard managers not to record the transcript (nspasteboard.org).
+    private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
     private let policy = PastePolicy()
+    private var pendingRestore: (snapshot: PasteboardSnapshot, changeCount: Int)?
 
     func insert(_ text: String) {
         let decision = policy.decision(isSecureInputEnabled: IsSecureEventInputEnabled())
@@ -33,12 +41,17 @@ final class PasteService {
             AppNotification.secureInputBlockedInsertion()
             AppLog.paste.info("secure input fallback")
         case .pasteAndRestore:
-            let snapshot = PasteboardSnapshot.capture()
-            NSPasteboard.general.clearContents()
+            let snapshot = snapshotOfUserContents()
+            // currentHostOnly keeps the transcript off Universal Clipboard.
+            NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
             NSPasteboard.general.setString(text, forType: .string)
+            NSPasteboard.general.setData(Data(), forType: Self.transientType)
             let transcriptChangeCount = NSPasteboard.general.changeCount
+            pendingRestore = (snapshot, transcriptChangeCount)
             synthesizePaste()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [policy] in
+            Task { [self] in
+                try? await Task.sleep(for: Self.restoreDelay)
+                if pendingRestore?.changeCount == transcriptChangeCount { pendingRestore = nil }
                 guard policy.shouldRestorePasteboard(
                     expectedChangeCount: transcriptChangeCount,
                     currentChangeCount: NSPasteboard.general.changeCount
@@ -50,6 +63,15 @@ final class PasteService {
             }
             AppLog.paste.info("paste inserted")
         }
+    }
+
+    /// While a restore is pending the clipboard holds the previous transcript,
+    /// so keep carrying the user's own contents instead of capturing that.
+    private func snapshotOfUserContents() -> PasteboardSnapshot {
+        if let pendingRestore, pendingRestore.changeCount == NSPasteboard.general.changeCount {
+            return pendingRestore.snapshot
+        }
+        return .capture()
     }
 
     private func synthesizePaste() {

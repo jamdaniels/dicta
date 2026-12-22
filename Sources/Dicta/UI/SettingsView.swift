@@ -95,14 +95,8 @@ private struct SettingsForm: View {
         }
     }
 
-    private var allPermissionsGranted: Bool {
-        permissions.microphone == .granted
-            && permissions.accessibility == .granted
-            && permissions.inputMonitoring == .granted
-    }
-
     @ViewBuilder private var permissionsSection: some View {
-        if allPermissionsGranted {
+        if permissions.allGranted {
             Section("Permissions") {
                 Label("All permissions granted", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
