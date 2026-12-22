@@ -57,6 +57,8 @@ final class AppState: ObservableObject {
     @AppStorage("playStartSound") var playStartSound: Bool = true
     @AppStorage("recordingCue") var recordingCueID: String = RecordingCue.defaultCue.rawValue
     @AppStorage("transcriptionProvider") private var transcriptionProviderRaw: String = TranscriptionProvider.localParakeet.rawValue
+    /// ISO-639-1 code; empty means automatic detection.
+    @AppStorage("cohereLanguageCode") var cohereLanguageCode: String = "en"
     @AppStorage("xaiLanguageCode") var xaiLanguageCode: String = "en"
     @AppStorage("xaiFormatText") var xaiFormatText: Bool = true
     @AppStorage("xaiCleanupLevel") private var xaiCleanupLevelRaw: String = TranscriptionCleanupLevel.none.rawValue
@@ -94,12 +96,14 @@ final class AppState: ObservableObject {
     let recorder = AudioRecorder()
     let pasteService = PasteService()
     let historyStore: HistoryStore
-    let localTranscriber: any Transcriber
+    /// The default local model, and the fallback when a cloud provider fails.
+    private let parakeetTranscriber: any Transcriber
+    private let cohereTranscriber = CohereTranscriber()
     let eventTap = EventTapMonitor()
     let pillWindow = RecordingPillWindow()
 
     private var hotkeyEngine = HotkeyEngine()
-    private var modelDownloadTask: Task<Void, Never>?
+    private var modelDownloadTasks: [TranscriptionProvider: Task<Void, Never>] = [:]
     private var micTestTask: Task<Void, Never>?
     private var tapTimer: Timer?
     private var pruneTimer: Timer?
@@ -109,7 +113,7 @@ final class AppState: ObservableObject {
     private var permissionsObserver: AnyCancellable?
 
     init(localTranscriber: any Transcriber = FluidAudioTranscriber()) {
-        self.localTranscriber = localTranscriber
+        parakeetTranscriber = localTranscriber
         historyStore = HistoryStore.openWithRecovery()
         do {
             try historyStore.prune()
@@ -193,59 +197,62 @@ final class AppState: ObservableObject {
                 guard accessibility == .granted, inputMonitoring == .granted else { return }
                 MainActor.assumeIsolated { self?.eventTap.start() }
             }
-        Task {
-            guard transcriptionProvider == .localParakeet else {
-                refreshSelectedProviderState()
-                return
-            }
-            if await localTranscriber.isModelDownloaded() {
-                // Warm-load the cached model so the first dictation is instant.
-                setLocalModelState(.downloading(progress: nil))
-                await localTranscriber.prepare()
-                setLocalModelState(await localTranscriber.isModelDownloaded() ? .ready : .notDownloaded)
-            } else {
-                setLocalModelState(.notDownloaded)
-            }
-        }
+        refreshSelectedProviderState()
     }
 
-    /// Local model work can outlive a switch to a cloud provider, whose own
+    private func localTranscriber(for provider: TranscriptionProvider) -> any Transcriber {
+        provider == .localCohere ? cohereTranscriber : parakeetTranscriber
+    }
+
+    /// Local model work can outlive a switch to another provider, whose own
     /// state it must not overwrite.
-    private func setLocalModelState(_ newState: ModelState) {
-        guard transcriptionProvider == .localParakeet else { return }
+    private func setLocalModelState(_ newState: ModelState, for provider: TranscriptionProvider) {
+        guard transcriptionProvider == provider else { return }
         modelState = newState
+    }
+
+    /// Warm-loads a cached model so the first dictation is instant.
+    private func prepareLocalModel(_ provider: TranscriptionProvider) async {
+        let transcriber = localTranscriber(for: provider)
+        let isDownloaded = await transcriber.isModelDownloaded()
+        let isDownloading = modelDownloadTasks[provider] != nil
+        setLocalModelState(isDownloaded || isDownloading ? .downloading(progress: nil) : .notDownloaded, for: provider)
+        guard isDownloaded, !isDownloading else { return }
+        await transcriber.prepare()
+        setLocalModelState(await transcriber.isModelDownloaded() ? .ready : .notDownloaded, for: provider)
     }
 
     /// Downloads (or finishes loading) the ASR model, reporting progress via
     /// `modelState`. Safe to call repeatedly; concurrent calls share one task.
     @discardableResult
     func downloadModel() -> Task<Void, Never> {
-        guard transcriptionProvider == .localParakeet else {
+        guard transcriptionProvider.isLocal else {
             refreshSelectedProviderState()
             return Task {}
         }
-        return startLocalModelDownload()
+        return startLocalModelDownload(transcriptionProvider)
     }
 
     @discardableResult
-    private func startLocalModelDownload() -> Task<Void, Never> {
-        if let modelDownloadTask { return modelDownloadTask }
-        setLocalModelState(.downloading(progress: nil))
+    private func startLocalModelDownload(_ provider: TranscriptionProvider) -> Task<Void, Never> {
+        if let task = modelDownloadTasks[provider] { return task }
+        let transcriber = localTranscriber(for: provider)
+        setLocalModelState(.downloading(progress: nil), for: provider)
         let task = Task {
             do {
-                try await localTranscriber.downloadModel { fraction in
+                try await transcriber.downloadModel { fraction in
                     Task { @MainActor [weak self] in
                         guard let self, case .downloading = self.modelState else { return }
-                        self.modelState = .downloading(progress: fraction)
+                        self.setLocalModelState(.downloading(progress: fraction), for: provider)
                     }
                 }
-                setLocalModelState(.ready)
+                setLocalModelState(.ready, for: provider)
             } catch {
-                setLocalModelState(.failed(Self.friendlyMessage(for: error)))
+                setLocalModelState(.failed(Self.friendlyMessage(for: error)), for: provider)
             }
-            modelDownloadTask = nil
+            modelDownloadTasks[provider] = nil
         }
-        modelDownloadTask = task
+        modelDownloadTasks[provider] = task
         return task
     }
 
@@ -532,7 +539,7 @@ final class AppState: ObservableObject {
     /// The selected provider and model, for logs.
     private var transcriptionSourceName: String {
         switch transcriptionProvider {
-        case .localParakeet, .xai:
+        case .localParakeet, .localCohere, .xai:
             return transcriptionProvider.rawValue
         case .openRouter:
             return openRouterModel.rawValue
@@ -542,8 +549,8 @@ final class AppState: ObservableObject {
     private func transcribeWithSelectedProvider(samples: [Float]) async throws -> TranscriptionResult {
         let provider = transcriptionProvider
         switch provider {
-        case .localParakeet:
-            return try await transcribeWithLocalParakeet(samples: samples)
+        case .localParakeet, .localCohere:
+            return try await transcribeWithLocalModel(provider, samples: samples)
         case .xai, .openRouter:
             do {
                 return try await currentTranscriber()
@@ -551,7 +558,7 @@ final class AppState: ObservableObject {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
             } catch {
                 let cloudError = error as? any CloudTranscriberError
-                let isDownloaded = await localTranscriber.isModelDownloaded()
+                let isDownloaded = await parakeetTranscriber.isModelDownloaded()
                 switch TranscriptionFallbackPolicy().decision(
                     isAuthFailure: cloudError?.isAuthFailure ?? false,
                     isLocalModelDownloaded: isDownloaded
@@ -561,7 +568,7 @@ final class AppState: ObservableObject {
                     if surfaceKeyIssue, let cloudError {
                         AppNotification.cloudKeyFailedFellBackToLocal(reason: cloudError.userMessage)
                     }
-                    return try await localTranscriber.transcribeResult(samples: samples)
+                    return try await parakeetTranscriber.transcribeResult(samples: samples)
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                 case .fail:
                     AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
@@ -571,14 +578,19 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func transcribeWithLocalParakeet(samples: [Float]) async throws -> TranscriptionResult {
-        let isModelDownloaded = await localTranscriber.isModelDownloaded()
+    private func transcribeWithLocalModel(
+        _ provider: TranscriptionProvider,
+        samples: [Float]
+    ) async throws -> TranscriptionResult {
+        if provider == .localCohere { await cohereTranscriber.setLanguage(code: cohereLanguageCode) }
+        let transcriber = localTranscriber(for: provider)
+        let isModelDownloaded = await transcriber.isModelDownloaded()
         if modelState != .ready || !isModelDownloaded {
             // Route a missing model through the shared download task so Settings
             // shows progress instead of the app silently stalling.
-            await startLocalModelDownload().value
+            await startLocalModelDownload(provider).value
         }
-        return try await localTranscriber.transcribeResult(samples: samples)
+        return try await transcriber.transcribeResult(samples: samples)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -606,19 +618,10 @@ final class AppState: ObservableObject {
     }
 
     private func refreshSelectedProviderState() {
-        switch transcriptionProvider {
-        case .localParakeet:
-            Task { [weak self] in
-                guard let self else { return }
-                let isDownloaded = await self.localTranscriber.isModelDownloaded()
-                if self.modelDownloadTask != nil {
-                    self.setLocalModelState(.downloading(progress: nil))
-                } else {
-                    self.setLocalModelState(isDownloaded ? .ready : .notDownloaded)
-                }
-            }
-        case .xai, .openRouter:
-            let provider = transcriptionProvider
+        let provider = transcriptionProvider
+        if provider.isLocal {
+            Task { [weak self] in await self?.prepareLocalModel(provider) }
+        } else {
             refreshAPIKeyStatus(for: provider)
             modelState = apiKeyStatus[provider]?.isSaved == true ? .ready : .notDownloaded
         }
@@ -626,8 +629,8 @@ final class AppState: ObservableObject {
 
     private func currentTranscriber() throws -> any Transcriber {
         switch transcriptionProvider {
-        case .localParakeet:
-            return localTranscriber
+        case .localParakeet, .localCohere:
+            return localTranscriber(for: transcriptionProvider)
         case .xai:
             guard let apiKey = try APIKeyStore.xai.load(), !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw XAITranscriberError.missingAPIKey

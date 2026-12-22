@@ -176,6 +176,9 @@ private struct SettingsForm: View {
             case .localParakeet:
                 Text("Parakeet runs locally after a one-time download. Audio stays on this Mac.")
                     .foregroundStyle(.secondary)
+            case .localCohere:
+                Text("Cohere Transcribe 2 Nano runs locally after a one-time download. Audio stays on this Mac.")
+                    .foregroundStyle(.secondary)
             case .xai:
                 Text("xAI sends each completed recording to the xAI Speech to Text API for transcription and formatting.")
                     .foregroundStyle(.secondary)
@@ -190,6 +193,14 @@ private struct SettingsForm: View {
         switch state.transcriptionProvider {
         case .localParakeet:
             modelRow
+        case .localCohere:
+            modelRow
+            Picker("Language", selection: $state.cohereLanguageCode) {
+                Text("Automatic").tag("")
+                ForEach(CohereTranscriber.languages, id: \.code) { language in
+                    Text(language.name).tag(language.code)
+                }
+            }
         case .xai:
             xaiRows
         case .openRouter:

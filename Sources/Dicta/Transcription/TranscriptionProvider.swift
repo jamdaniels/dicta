@@ -2,6 +2,7 @@ import Foundation
 
 enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
     case localParakeet
+    case localCohere
     case xai
     case openRouter
 
@@ -11,6 +12,8 @@ enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .localParakeet:
             return "Local Parakeet"
+        case .localCohere:
+            return "Local Cohere"
         case .xai:
             return "xAI"
         case .openRouter:
@@ -18,10 +21,13 @@ enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Where a cloud provider's API key is stored; nil for the local model.
+    /// Local models are the ones that need no API key.
+    var isLocal: Bool { apiKeyStore == nil }
+
+    /// Where a cloud provider's API key is stored; nil for the local models.
     var apiKeyStore: APIKeyStore? {
         switch self {
-        case .localParakeet:
+        case .localParakeet, .localCohere:
             return nil
         case .xai:
             return .xai

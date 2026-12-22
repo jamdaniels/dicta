@@ -10,7 +10,7 @@ let package = Package(
         .executable(name: "Dicta", targets: ["Dicta"])
     ],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.12.4"),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.8"),
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "6.29.3")
     ],
     targets: [

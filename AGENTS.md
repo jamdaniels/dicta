@@ -24,4 +24,6 @@ For the default Fn / Globe hotkey, open macOS Keyboard settings and set the Glob
 
 The first transcription downloads `FluidInference/parakeet-tdt-0.6b-v3-coreml` through FluidAudio. After the model is cached, transcription runs locally.
 
+Cohere Transcribe 2 Nano (`FluidInference/cohere-transcribe-2.0-nano-coreml`) is an optional second local model, also run through FluidAudio on Core ML.
+
 xAI and OpenRouter are optional cloud providers. They need an API key (stored in the Keychain) and send recordings off the Mac.

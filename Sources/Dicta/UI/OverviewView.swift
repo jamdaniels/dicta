@@ -91,7 +91,7 @@ private struct OverviewContent: View {
             let message = progress.flatMap { $0 < 1 ? "Downloading the transcription model… \(Int(($0 * 100).rounded()))%" : nil }
                 ?? "Preparing the transcription model…"
             NoticeCard(message: message, systemImage: "arrow.down.circle.dotted", tint: .secondary, showsActivity: true)
-        case .notDownloaded where state.transcriptionProvider != .localParakeet:
+        case .notDownloaded where !state.transcriptionProvider.isLocal:
             NoticeCard(message: "Add an \(state.transcriptionProvider.displayName) API key in Settings.", systemImage: "key.fill", tint: .orange) {
                 state.selectedSection = .settings
             }
