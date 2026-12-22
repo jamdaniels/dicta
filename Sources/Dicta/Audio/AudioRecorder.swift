@@ -39,7 +39,11 @@ final class AudioRecorder: @unchecked Sendable {
 
     // The tap callback runs on a realtime audio thread while start/stop/rmsLevel
     // are called from the main thread, so all sample state is guarded by `lock`.
+    // It also guards `converter`, which convert() and flush() both mutate.
     private let lock = NSLock()
+    /// False after stop(), which doesn't wait for a tap callback still in
+    /// flight: a late buffer is dropped instead of landing after the tail.
+    private var acceptingBuffers = false
     private var samples: [Float] = []
     private var latestRMS: Float = 0
     private var latestBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
@@ -69,6 +73,7 @@ final class AudioRecorder: @unchecked Sendable {
             latestRMS = 0
             latestBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
             didAutoStop = false
+            acceptingBuffers = true
         }
         let engine = AVAudioEngine()
         let input = engine.inputNode
@@ -96,11 +101,11 @@ final class AudioRecorder: @unchecked Sendable {
         engine?.stop()
         engine = nil
         isRunning = false
-        // The rate converter holds the last ~60 ms internally; drain it so
-        // the end of the utterance isn't clipped.
-        let tail = converter.flush()
         return lock.withLock {
-            samples.append(contentsOf: tail)
+            acceptingBuffers = false
+            // The rate converter holds the last ~60 ms internally; drain it so
+            // the end of the utterance isn't clipped.
+            samples.append(contentsOf: converter.flush())
             return samples
         }
     }
@@ -129,9 +134,10 @@ final class AudioRecorder: @unchecked Sendable {
 
     private func append(buffer: AVAudioPCMBuffer) {
         do {
-            let converted = try converter.convert(buffer: buffer)
-            let bands = analyzer.bandLevels(for: converted)
-            let shouldAutoStop: Bool = lock.withLock {
+            let shouldAutoStop: Bool = try lock.withLock {
+                guard acceptingBuffers else { return false }
+                let converted = try converter.convert(buffer: buffer)
+                let bands = analyzer.bandLevels(for: converted)
                 samples.append(contentsOf: converted)
                 latestRMS = Self.rms(converted)
                 latestBands = bands
