@@ -344,6 +344,13 @@ final class AppState: ObservableObject {
             // The user may be talking without watching the screen.
             NSSound.beep()
         }
+        recorder.onInterrupted = { [weak self] in
+            guard let self, self.isRecording else { return }
+            self.hotkeyEngine.reset()
+            self.pillWindow.showNotice("Microphone stopped", systemImage: "mic.slash")
+            self.stopAndTranscribe()
+            NSSound.beep()
+        }
     }
 
     private func configureTimers() {
@@ -514,12 +521,19 @@ final class AppState: ObservableObject {
         }
     }
 
+    private static let noAudioMessage = "No audio detected — test your microphone in Settings"
+
     private func transcribe(samples: [Float], duration: TimeInterval) {
         AppLog.recording.info("recording stopped samples=\(samples.count, privacy: .public)")
 
         // Under ~0.1s of audio can't contain speech; don't bother the model.
         guard samples.count >= 1600 else {
-            recordingState = .idle
+            // Unless it was just a short press, the microphone delivered nothing.
+            if duration >= 1 {
+                fail(withMessage: Self.noAudioMessage)
+            } else {
+                recordingState = .idle
+            }
             return
         }
         // A dictation whose loudest moment is this quiet contains no speech;
@@ -528,7 +542,7 @@ final class AppState: ObservableObject {
         let peak = AudioRecorder.peakMagnitude(samples)
         AppLog.recording.notice("recording stats samples=\(samples.count, privacy: .public) peak=\(peak, privacy: .public)")
         guard peak >= 0.001 else {
-            fail(withMessage: "No audio detected — test your microphone in Settings")
+            fail(withMessage: Self.noAudioMessage)
             return
         }
 

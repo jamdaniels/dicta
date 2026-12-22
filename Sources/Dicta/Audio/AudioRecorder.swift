@@ -29,11 +29,15 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     var onAutoStop: (@MainActor @Sendable () -> Void)?
+    /// The engine stopped mid-recording and couldn't be restarted. stop()
+    /// still hands over everything captured until then.
+    var onInterrupted: (@MainActor @Sendable () -> Void)?
 
     // Recreated on every start so we always bind to the device that is
     // current *now* — a cached engine keeps a stale input if the default
     // device changed (or the selection changed) since app launch.
     private var engine: AVAudioEngine?
+    private var configurationObserver: (any NSObjectProtocol)?
     private let converter = DictaAudioConverter()
     private let policy: AudioRecorderPolicy
     private let analyzer = SpectrumAnalyzer()
@@ -120,23 +124,63 @@ final class AudioRecorder: @unchecked Sendable {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         try Self.setInputDevice(deviceID, on: input)
+        try startCapturing(with: engine)
+        // The change caused by selecting the device typically stops the engine
+        // about 1 ms after start, but is only announced over 100 ms later.
+        // Catch it here so the start of the dictation isn't lost.
+        Thread.sleep(forTimeInterval: 0.005)
+        try restartIfStopped(engine)
+        self.engine = engine
+        isRunning = true
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.controlQueue.async { self?.configurationDidChange() }
+        }
+    }
+
+    private func configurationDidChange() {
+        guard isRunning, let engine else { return }
+        do {
+            try restartIfStopped(engine)
+        } catch {
+            AppLog.recording.error("engine restart failed: \(String(describing: error), privacy: .public)")
+            let callback = onInterrupted
+            Task { @MainActor in callback?() }
+        }
+    }
+
+    /// AVAudioEngine stops itself when the audio hardware configuration
+    /// changes. Selecting a device triggers such a change, and it often lands
+    /// just after the engine has started. Keeps the samples captured so far.
+    private func restartIfStopped(_ engine: AVAudioEngine) throws {
+        guard !engine.isRunning else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        try startCapturing(with: engine)
+        AppLog.recording.notice("engine restarted after configuration change")
+    }
+
+    private func startCapturing(with engine: AVAudioEngine) throws {
+        let input = engine.inputNode
         let format = input.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             AppLog.recording.error("input format invalid (rate=\(format.sampleRate, privacy: .public) ch=\(format.channelCount, privacy: .public))")
             throw RecorderError.inputUnavailable
         }
-        AppLog.recording.info("recording from device=\(deviceID, privacy: .public) rate=\(format.sampleRate, privacy: .public) ch=\(format.channelCount, privacy: .public)")
+        AppLog.recording.info("recording from device=\(input.auAudioUnit.deviceID, privacy: .public) rate=\(format.sampleRate, privacy: .public) ch=\(format.channelCount, privacy: .public)")
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             self?.append(buffer: buffer)
         }
         engine.prepare()
         try engine.start()
-        self.engine = engine
-        isRunning = true
     }
 
     private func stopOnQueue() -> [Float] {
         guard isRunning else { return [] }
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
+        configurationObserver = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
