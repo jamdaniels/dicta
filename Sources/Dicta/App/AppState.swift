@@ -1,5 +1,6 @@
 import AppKit
 import AudioToolbox
+import Combine
 import Foundation
 import SwiftUI
 
@@ -90,6 +91,7 @@ final class AppState: ObservableObject {
     private var tapTimer: Timer?
     private var pruneTimer: Timer?
     private var startDate: Date?
+    private var permissionsObserver: AnyCancellable?
 
     init(localTranscriber: any Transcriber = FluidAudioTranscriber()) {
         self.localTranscriber = localTranscriber
@@ -167,6 +169,14 @@ final class AppState: ObservableObject {
     func startServices() {
         refreshMicrophoneSelection()
         eventTap.start()
+        // The tap can't be created until both permissions are granted, so try
+        // again when a refresh finds them. start() does nothing if it's running.
+        permissionsObserver = permissions.$accessibility
+            .combineLatest(permissions.$inputMonitoring)
+            .sink { [weak self] accessibility, inputMonitoring in
+                guard accessibility == .granted, inputMonitoring == .granted else { return }
+                MainActor.assumeIsolated { self?.eventTap.start() }
+            }
         Task {
             guard transcriptionProvider == .localParakeet else {
                 refreshSelectedProviderState()
@@ -174,13 +184,20 @@ final class AppState: ObservableObject {
             }
             if await localTranscriber.isModelDownloaded() {
                 // Warm-load the cached model so the first dictation is instant.
-                modelState = .downloading(progress: nil)
+                setLocalModelState(.downloading(progress: nil))
                 await localTranscriber.prepare()
-                modelState = await localTranscriber.isModelDownloaded() ? .ready : .notDownloaded
+                setLocalModelState(await localTranscriber.isModelDownloaded() ? .ready : .notDownloaded)
             } else {
-                modelState = .notDownloaded
+                setLocalModelState(.notDownloaded)
             }
         }
+    }
+
+    /// Local model work can outlive a switch to a cloud provider, whose own
+    /// state it must not overwrite.
+    private func setLocalModelState(_ newState: ModelState) {
+        guard transcriptionProvider == .localParakeet else { return }
+        modelState = newState
     }
 
     /// Downloads (or finishes loading) the ASR model, reporting progress via
@@ -197,7 +214,7 @@ final class AppState: ObservableObject {
     @discardableResult
     private func startLocalModelDownload() -> Task<Void, Never> {
         if let modelDownloadTask { return modelDownloadTask }
-        modelState = .downloading(progress: nil)
+        setLocalModelState(.downloading(progress: nil))
         let task = Task {
             do {
                 try await localTranscriber.downloadModel { fraction in
@@ -206,9 +223,9 @@ final class AppState: ObservableObject {
                         self.modelState = .downloading(progress: fraction)
                     }
                 }
-                modelState = .ready
+                setLocalModelState(.ready)
             } catch {
-                modelState = .failed(Self.friendlyMessage(for: error))
+                setLocalModelState(.failed(Self.friendlyMessage(for: error)))
             }
             modelDownloadTask = nil
         }
@@ -365,7 +382,8 @@ final class AppState: ObservableObject {
             let started = Date()
             while Date().timeIntervalSince(started) < 3, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
-                guard let self else { return }
+                // Canceled mid-sleep: a dictation took over and reset the state.
+                guard let self, !Task.isCancelled else { return }
                 self.micTestState = .running(level: self.recorder.rmsLevel)
             }
             guard let self, !Task.isCancelled else { return }
@@ -386,6 +404,9 @@ final class AppState: ObservableObject {
     }
 
     private func startRecording() {
+        // The engine already counts this as an active session. If recording
+        // didn't start, reset it so the next press or Esc isn't misread.
+        defer { if !isRecording { hotkeyEngine.reset() } }
         // Never let a new recording overlap the completion handler of the
         // previous transcription: that handler hides the pill and returns the
         // shared state to idle when it finishes.
@@ -584,8 +605,11 @@ final class AppState: ObservableObject {
             Task { [weak self] in
                 guard let self else { return }
                 let isDownloaded = await self.localTranscriber.isModelDownloaded()
-                guard self.transcriptionProvider == .localParakeet else { return }
-                self.modelState = isDownloaded ? .ready : .notDownloaded
+                if self.modelDownloadTask != nil {
+                    self.setLocalModelState(.downloading(progress: nil))
+                } else {
+                    self.setLocalModelState(isDownloaded ? .ready : .notDownloaded)
+                }
             }
         case .xai, .openRouter:
             let provider = transcriptionProvider

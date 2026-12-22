@@ -54,7 +54,10 @@ final class EventTapMonitor {
             callback: callback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         )
-        guard let eventTap else { return }
+        guard let eventTap else {
+            AppLog.app.error("event tap creation failed; Accessibility or Input Monitoring not granted yet")
+            return
+        }
         runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
         if let runLoopSource {
             CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)

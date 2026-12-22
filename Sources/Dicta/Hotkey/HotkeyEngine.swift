@@ -84,8 +84,13 @@ struct HotkeyEngine {
 
     mutating func escPressed(now: Date) -> [Output] {
         switch mode {
-        case .pushToTalk, .handsFree:
+        case .pushToTalk:
             mode = .canceled
+            return [.cancelRecording]
+        case .handsFree:
+            // The key is usually already up, so waiting for its release (as
+            // .canceled does) would swallow the next press.
+            mode = .idle
             return [.cancelRecording]
         case .pressed:
             mode = .canceled

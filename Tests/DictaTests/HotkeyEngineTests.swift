@@ -61,6 +61,9 @@ import Testing
         _ = engine.keyUp(now: t.addingTimeInterval(0.05))
         _ = engine.keyDown(now: t.addingTimeInterval(0.2))   // double-press → hands-free
         #expect(engine.escPressed(now: t.addingTimeInterval(0.5)) == [.cancelRecording])
+        // The very next hold must start a new dictation.
+        #expect(engine.keyDown(now: t.addingTimeInterval(1.0)) == [])
+        #expect(engine.timeout(now: t.addingTimeInterval(1.4)) == [.startRecording])
     }
 
     @Test func escapeWhilePressedPassesThroughButCancelsPendingPress() {

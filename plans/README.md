@@ -17,7 +17,7 @@ Verification baseline at planning time: `swift build` clean;
 |------|-------|----------|--------|------------|--------|
 | 004  | Show dictation failures in the recording pill instead of failing silently | P1 | S | — | DONE (executed by sonnet, reviewed & approved; merged into main as `4cc5c76` 2026-07-28; user verified the muted-mic failure message in the running app; branch and worktree removed) |
 | 005  | Stop the pill's 60 Hz animation timer when the pill is hidden | P2 | S | — | DONE (2026-12-22; timer now lives in `PillModel`; the extracted math type and its tests were skipped) |
-| 006  | Retry the hotkey event tap after permissions are granted | P2 | S | — | TODO |
+| 006  | Retry the hotkey event tap after permissions are granted | P2 | S | — | IN PROGRESS (2026-12-22: retry after grant is in `AppState.startServices`; the "relaunch needed" hint in Settings is not) |
 | 007  | Serialize audio-converter access between the tap thread and stop() | P3 | S | — | TODO |
 | 008  | Add OpenRouter as a transcription provider (MAI-Transcribe 2.5); feature plan, added 2026-12-22 | P1 | M | — | DONE (62 tests pass; owner tried it in the running app 2026-12-22) |
 
