@@ -123,6 +123,8 @@ final class AppState: ObservableObject {
     /// they compare against this to ignore a dictation that already ended.
     private var recordingSession = 0
     private var permissionsObserver: AnyCancellable?
+    /// The displays when the main window was last opened.
+    private var screenFrames = NSScreen.screens.map(\.frame)
 
     init(localTranscriber: any Transcriber = FluidAudioTranscriber()) {
         parakeetTranscriber = localTranscriber
@@ -301,8 +303,19 @@ final class AppState: ObservableObject {
     func openMainWindow() {
         // Before activating, or the menu bar keeps showing the previous app's menus.
         NSApp.setActivationPolicy(.regular)
+        centerMainWindowIfScreensChanged()
         openMainWindowAction?()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// macOS adapts the saved window position to a different display only at
+    /// launch. A closed window keeps its old position while Dicta runs, which
+    /// can end up in a corner after unplugging a monitor.
+    private func centerMainWindowIfScreensChanged() {
+        let current = NSScreen.screens.map(\.frame)
+        guard current != screenFrames else { return }
+        screenFrames = current
+        NSApp.windows.first { $0.identifier?.rawValue == "main" }?.center()
     }
 
     func openSettings(_ pane: SettingsPane) {
