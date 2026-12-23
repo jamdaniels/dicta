@@ -30,6 +30,21 @@ struct MicrophoneDevice: Identifiable, Equatable {
         return status == noErr && deviceID != 0 ? deviceID : nil
     }
 
+    /// Calls `handler` whenever a device is connected or disconnected or the
+    /// default input changes, for as long as the app runs.
+    static func onDevicesChanged(_ handler: @escaping @MainActor @Sendable () -> Void) {
+        for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { _, _ in
+                MainActor.assumeIsolated { handler() }
+            }
+        }
+    }
+
     static func allInputDevices() -> [MicrophoneDevice] {
         userFacingDevices(from: rawInputDevices())
     }

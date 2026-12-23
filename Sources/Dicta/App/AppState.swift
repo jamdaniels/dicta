@@ -56,6 +56,8 @@ final class AppState: ObservableObject {
     // Stored by UID, not AudioDeviceID: device IDs are transient and change
     // across reboots/replugs, which silently rebinds to the wrong device.
     @AppStorage("selectedMicrophoneUID") var selectedMicrophoneUID: String = ""
+    /// The connected microphones, kept current as they come and go.
+    @Published private var microphoneSelection = MicrophoneSelectionPolicy.current()
     @AppStorage("playStartSound") var playStartSound: Bool = true
     @AppStorage("recordingCue") var recordingCueID: String = RecordingCue.defaultCue.rawValue
     @AppStorage("transcriptionProvider") private var transcriptionProviderRaw: String = TranscriptionProvider.localParakeet.rawValue
@@ -132,6 +134,9 @@ final class AppState: ObservableObject {
             AppLog.history.error("history prune/load failed: \(String(describing: error), privacy: .public)")
         }
         refreshMicrophoneSelection()
+        MicrophoneDevice.onDevicesChanged { [weak self] in
+            self?.microphoneSelection = .current()
+        }
         migrateLegacyHotkeyIfNeeded()
         configureHotkey()
         configureRecorder()
@@ -312,8 +317,18 @@ final class AppState: ObservableObject {
         selectedSection = .history
     }
 
+    var microphones: [MicrophoneDevice] { microphoneSelection.devices }
+
+    /// The microphone the next dictation uses: the selected one, or the default
+    /// while that is disconnected.
+    var activeMicrophoneUID: String {
+        get { microphoneSelection.repairedSelection(from: selectedMicrophoneUID) }
+        set { selectedMicrophoneUID = newValue }
+    }
+
     func refreshMicrophoneSelection() {
-        selectedMicrophoneUID = MicrophoneSelectionPolicy.current().repairedSelection(from: selectedMicrophoneUID)
+        microphoneSelection = .current()
+        selectedMicrophoneUID = activeMicrophoneUID
     }
 
     func cancelRecording() {

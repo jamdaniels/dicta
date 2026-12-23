@@ -21,6 +21,8 @@ struct DictaApp: App {
                 state.openMainWindow()
             }
             Divider()
+            MicrophonePicker(state: state)
+            Divider()
             Button("Quit") { NSApp.terminate(nil) }
         } label: {
             // The icon stays constant while recording — macOS already shows its

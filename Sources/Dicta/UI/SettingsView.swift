@@ -29,7 +29,6 @@ struct SettingsView: View {
 private struct SettingsContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
-    @State private var microphones: [MicrophoneDevice] = []
     @State private var showingAPIKeySheet = false
 
     var body: some View {
@@ -51,7 +50,7 @@ private struct SettingsContent: View {
                 .contentMargins(.trailing, max(0, geometry.size.width - 560), for: .scrollContent)
             }
         }
-        .onAppear { refreshMicrophones() }
+        .onAppear { state.refreshMicrophoneSelection() }
         .sheet(isPresented: $showingAPIKeySheet) {
             APIKeySheet(state: state, provider: state.transcriptionProvider)
         }
@@ -102,7 +101,7 @@ private struct SettingsContent: View {
         case .dictation:
             return state.hotkeySpecs.map(\.displayName).joined(separator: ", ")
         case .audio:
-            return microphones.first { $0.uid == state.selectedMicrophoneUID }?.name ?? "No microphone"
+            return state.microphones.first { $0.uid == state.activeMicrophoneUID }?.name ?? "No microphone"
         case .transcription:
             return state.transcriptionProvider.displayName
         case .permissions:
@@ -115,7 +114,7 @@ private struct SettingsContent: View {
         case .dictation:
             return false
         case .audio:
-            return microphones.isEmpty
+            return state.microphones.isEmpty
         case .transcription:
             switch state.modelState {
             case .notDownloaded, .failed: return true
@@ -157,16 +156,7 @@ private struct SettingsContent: View {
 
     private var audioSection: some View {
         Section("Audio") {
-            Picker("Microphone", selection: $state.selectedMicrophoneUID) {
-                if microphones.isEmpty {
-                    Text("No microphones available").tag("")
-                } else {
-                    ForEach(microphones) { device in
-                        Text(device.name).tag(device.uid)
-                    }
-                }
-            }
-            .disabled(microphones.isEmpty)
+            MicrophonePicker(state: state)
             micTestRow
             LabeledContent("Start sound") {
                 HStack(spacing: 8) {
@@ -231,11 +221,6 @@ private struct SettingsContent: View {
                 SoundPlayer.play(cue)
             }
         )
-    }
-
-    private func refreshMicrophones() {
-        state.refreshMicrophoneSelection()
-        microphones = MicrophoneDevice.allInputDevices()
     }
 
     @ViewBuilder private var transcriptionSection: some View {
