@@ -87,9 +87,9 @@ private struct SettingsContent: View {
             Button {
                 NSApp.terminate(nil)
             } label: {
-                Label("Quit Dicta", systemImage: "power")
+                Label("Quit", systemImage: "power")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.hover)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
@@ -175,6 +175,7 @@ private struct SettingsContent: View {
                         Image(systemName: "play.fill")
                     }
                     .disabled(!state.playStartSound)
+                    .help("Play sound")
                     .accessibilityLabel("Play sound")
                 }
             }
@@ -445,6 +446,7 @@ private struct SettingsContent: View {
 /// All providers at a glance, with where each one processes the audio.
 private struct ProviderPicker: View {
     @Binding var selection: TranscriptionProvider
+    @State private var hovered: TranscriptionProvider?
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
@@ -476,15 +478,24 @@ private struct ProviderPicker: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(
-                        isSelected ? AnyShapeStyle(Color.dictaLavender) : AnyShapeStyle(.separator),
-                        lineWidth: isSelected ? 2 : 1
-                    )
+                    .strokeBorder(outline(isSelected: isSelected, isHovered: provider == hovered), lineWidth: isSelected ? 2 : 1)
             }
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hovered = provider
+            } else if hovered == provider {
+                hovered = nil
+            }
+        }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func outline(isSelected: Bool, isHovered: Bool) -> AnyShapeStyle {
+        if isSelected { return AnyShapeStyle(Color.dictaLavender) }
+        return isHovered ? AnyShapeStyle(.primary.opacity(0.18)) : AnyShapeStyle(.separator)
     }
 }
 
@@ -577,7 +588,7 @@ private struct HotkeyListEditor: View {
             } label: {
                 Image(systemName: "plus")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.hover)
             .disabled(addingNew || state.isCapturingHotkey || state.hotkeySpecs.count >= HotkeySpec.maximumCount)
             .help("Add another hotkey")
             .accessibilityLabel("Add another hotkey")

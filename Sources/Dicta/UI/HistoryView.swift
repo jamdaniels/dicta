@@ -234,11 +234,9 @@ private struct PlaybackBar: View {
                 if let audio { player.toggle(url, audio: audio) }
             } label: {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
-                    .foregroundStyle(.secondary)
                     .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.hover)
             .disabled(audio == nil)
             .help(isPlaying ? "Stop" : "Play recording")
             .accessibilityLabel(isPlaying ? "Stop" : "Play recording")

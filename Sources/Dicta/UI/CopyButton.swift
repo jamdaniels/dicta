@@ -19,11 +19,9 @@ struct CopyButton: View {
         } label: {
             Image(systemName: showingCheckmark ? "checkmark" : "square.on.square")
                 .contentTransition(.opacity)
-                .foregroundStyle(.secondary)
                 .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.hover)
         .help("Copy transcript")
         .accessibilityLabel(showingCheckmark ? "Copied" : "Copy transcript")
     }

@@ -32,9 +32,8 @@ struct HotkeyRecorderField: View {
                     onRemove()
                 } label: {
                     Image(systemName: "minus.circle.fill")
-                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.hover)
                 .help("Remove this hotkey")
                 .accessibilityLabel("Remove shortcut \(spec?.displayName ?? "")")
             }

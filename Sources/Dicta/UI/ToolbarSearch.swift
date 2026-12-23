@@ -8,6 +8,8 @@ struct ToolbarSearch: View {
     let prompt: String
     @State private var isExpanded = false
     @State private var isFocused = false
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -30,8 +32,8 @@ struct ToolbarSearch: View {
                     if !text.isEmpty {
                         Button("Clear", systemImage: "xmark.circle.fill", action: close)
                             .labelStyle(.iconOnly)
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
+                            .buttonStyle(.hover)
+                            .help("Clear search")
                             .padding(.horizontal, 8)
                     }
                 }
@@ -40,6 +42,14 @@ struct ToolbarSearch: View {
         }
         // Expanded, it fits beside the centered tabs in the smallest window.
         .modifier(AnimatedWidth(width: isExpanded ? 180 : 36))
+        .background {
+            // The toolbar's glass doesn't react to the pointer for a custom view
+            // like this one, so light it up as much as Finder's search button.
+            if isHovered, !isExpanded {
+                Capsule().fill(.primary.opacity(colorScheme == .dark ? 0.12 : 0.06))
+            }
+        }
+        .onHover { isHovered = $0 }
         .overlay {
             // Inside the edge, because the toolbar clips to the glass. The field's
             // own focus ring would only go around the text.
