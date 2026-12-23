@@ -12,12 +12,12 @@ final class RecordingPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         return player.currentTime / player.duration
     }
 
-    func toggle(_ url: URL) {
+    func toggle(_ url: URL, audio: PlaybackAudio) {
         let wasPlaying = playingURL == url
         stop()
         guard !wasPlaying else { return }
         do {
-            let player = try AVAudioPlayer(contentsOf: url)
+            let player = try AVAudioPlayer(data: audio.data)
             player.delegate = self
             guard player.play() else { return }
             self.player = player

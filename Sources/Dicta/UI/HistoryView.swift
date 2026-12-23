@@ -224,13 +224,14 @@ private struct PlaybackBar: View {
     let url: URL
     let duration: TimeInterval
     @ObservedObject var player: RecordingPlayer
+    @State private var audio: PlaybackAudio?
 
     private var isPlaying: Bool { player.playingURL == url }
 
     var body: some View {
         HStack(spacing: 10) {
             Button {
-                player.toggle(url)
+                if let audio { player.toggle(url, audio: audio) }
             } label: {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
                     .foregroundStyle(.secondary)
@@ -238,13 +239,14 @@ private struct PlaybackBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .disabled(audio == nil)
             .help(isPlaying ? "Stop" : "Play recording")
             .accessibilityLabel(isPlaying ? "Stop" : "Play recording")
 
             TimelineView(.animation(paused: !isPlaying)) { _ in
-                ProgressView(value: isPlaying ? min(1, player.progress) : 0)
-                    .progressViewStyle(.linear)
+                Waveform(levels: audio?.levels ?? [], progress: isPlaying ? min(1, player.progress) : 0)
             }
+            .frame(height: 32)
             .accessibilityHidden(true)
 
             Text(Duration.seconds(duration), format: .time(pattern: .minuteSecond))
@@ -255,6 +257,50 @@ private struct PlaybackBar: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .task {
+            do {
+                audio = try await PlaybackAudio.load(url)
+            } catch {
+                AppLog.history.error("loading recording failed: \(String(describing: error), privacy: .public)")
+            }
+        }
+    }
+}
+
+/// Loudness over time as bars, with the played part in the accent color.
+private struct Waveform: View {
+    let levels: [Float]
+    let progress: Double
+
+    private static let barWidth: CGFloat = 2
+    private static let spacing: CGFloat = 2
+
+    var body: some View {
+        Canvas { context, size in
+            let count = Int((size.width + Self.spacing) / (Self.barWidth + Self.spacing))
+            for index in 0..<max(0, count) {
+                let height = max(Self.barWidth, size.height * level(at: index, of: count))
+                let bar = CGRect(
+                    x: CGFloat(index) * (Self.barWidth + Self.spacing),
+                    y: (size.height - height) / 2,
+                    width: Self.barWidth,
+                    height: height
+                )
+                let isPlayed = (Double(index) + 0.5) / Double(count) <= progress
+                context.fill(
+                    Path(roundedRect: bar, cornerRadius: Self.barWidth / 2),
+                    with: isPlayed ? .color(.accentColor) : .style(.tertiary)
+                )
+            }
+        }
+    }
+
+    /// The loudest level in the part a bar covers.
+    private func level(at index: Int, of count: Int) -> CGFloat {
+        guard !levels.isEmpty else { return 0 }
+        let start = levels.count * index / count
+        let end = max(start + 1, levels.count * (index + 1) / count)
+        return CGFloat(levels[start..<min(end, levels.count)].max() ?? 0)
     }
 }
 
