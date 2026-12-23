@@ -1,6 +1,6 @@
 import AVFoundation
 import Accelerate
-import AudioToolbox
+import CoreAudio
 import Foundation
 
 struct AudioRecorderPolicy {
@@ -24,20 +24,16 @@ struct AudioRecorderPolicy {
 final class AudioRecorder: @unchecked Sendable {
     enum RecorderError: Error {
         case noInputDevice
-        case inputUnavailable
-        case deviceSelectionFailed(OSStatus)
+        case inputStalled
     }
 
     var onAutoStop: (@MainActor @Sendable () -> Void)?
-    /// The engine stopped mid-recording and couldn't be restarted. stop()
+    /// The microphone stopped mid-recording and couldn't be restarted. stop()
     /// still hands over everything captured until then.
     var onInterrupted: (@MainActor @Sendable () -> Void)?
 
-    // Recreated on every start so we always bind to the device that is
-    // current *now* — a cached engine keeps a stale input if the default
-    // device changed (or the selection changed) since app launch.
-    private var engine: AVAudioEngine?
-    private var configurationObserver: (any NSObjectProtocol)?
+    private var capture: MicrophoneCapture?
+    private var healthTimer: (any DispatchSourceTimer)?
     private let converter = DictaAudioConverter()
     private let policy: AudioRecorderPolicy
     private let analyzer = SpectrumAnalyzer()
@@ -45,22 +41,18 @@ final class AudioRecorder: @unchecked Sendable {
     /// Opening and closing the input device blocks for 100 ms or more, so it
     /// never happens on the main thread. The queue is serial and calls are
     /// enqueued synchronously, so a stop() or cancel() issued while start() is
-    /// still in flight always runs after it. Guards `engine` and `isRunning`.
+    /// still in flight always runs after it. Guards `capture` and `healthTimer`.
     private let controlQueue = DispatchQueue(label: "com.jamdaniels.dicta.recorder", qos: .userInteractive)
 
-    // The tap callback runs on a realtime audio thread, start/stop on
+    // Buffers arrive on the capture's IO queue, start/stop run on
     // `controlQueue` and the level getters on the main thread, so all sample
     // state is guarded by `lock`.
     // It also guards `converter`, which convert() and flush() both mutate.
     private let lock = NSLock()
-    /// False after stop(), which doesn't wait for a tap callback still in
-    /// flight: a late buffer is dropped instead of landing after the tail.
-    private var acceptingBuffers = false
     private var samples: [Float] = []
     private var latestRMS: Float = 0
     private var latestBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
     private var didAutoStop = false
-    private var isRunning = false
 
     init(policy: AudioRecorderPolicy = AudioRecorderPolicy()) {
         self.policy = policy
@@ -76,7 +68,7 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     /// Starts capturing from the microphone with the given UID, or from the
-    /// default input if that one is gone or can't be selected. Reports the UID
+    /// default input if that one is gone or can't be opened. Reports the UID
     /// actually in use once audio is flowing.
     func start(
         preferredUID: String,
@@ -105,88 +97,63 @@ final class AudioRecorder: @unchecked Sendable {
         let uid = selection.repairedSelection(from: preferredUID)
         guard let deviceID = selection.selectedDeviceID(for: uid) else { throw RecorderError.noInputDevice }
         do {
-            try startEngine(deviceID: deviceID)
+            try startRecording(from: deviceID)
             return uid
-        } catch RecorderError.deviceSelectionFailed {
-            guard let fallback = MicrophoneDevice.defaultInputDevice() else { throw RecorderError.noInputDevice }
-            try startEngine(deviceID: fallback.id)
+        } catch {
+            AppLog.recording.error("opening device=\(deviceID, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            guard let fallback = MicrophoneDevice.defaultInputDevice(), fallback.id != deviceID else { throw error }
+            try startRecording(from: fallback.id)
             return fallback.uid
         }
     }
 
-    private func startEngine(deviceID: AudioDeviceID) throws {
-        guard !isRunning else { return }
+    private func startRecording(from deviceID: AudioDeviceID) throws {
+        guard capture == nil else { return }
         lock.withLock {
             samples.reserveCapacity(policy.maxSamples)
             didAutoStop = false
-            acceptingBuffers = true
         }
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        try Self.setInputDevice(deviceID, on: input)
-        try startCapturing(with: engine)
-        // The change caused by selecting the device typically stops the engine
-        // about 1 ms after start, but is only announced over 100 ms later.
-        // Catch it here so the start of the dictation isn't lost.
-        Thread.sleep(forTimeInterval: 0.005)
-        try restartIfStopped(engine)
-        self.engine = engine
-        isRunning = true
-        configurationObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange,
-            object: engine,
-            queue: nil
-        ) { [weak self] _ in
-            self?.controlQueue.async { self?.configurationDidChange() }
-        }
+        capture = try openCapture(deviceID: deviceID)
+        let timer = DispatchSource.makeTimerSource(queue: controlQueue)
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        timer.setEventHandler { [weak self] in self?.checkHealth(deviceID: deviceID) }
+        timer.resume()
+        healthTimer = timer
     }
 
-    private func configurationDidChange() {
-        guard isRunning, let engine else { return }
+    private func openCapture(deviceID: AudioDeviceID) throws -> MicrophoneCapture {
+        let capture = try MicrophoneCapture(deviceID: deviceID) { [weak self] in self?.append(buffer: $0) }
+        AppLog.recording.info("recording from device=\(deviceID, privacy: .public) rate=\(capture.format.sampleRate, privacy: .public) ch=\(capture.format.channelCount, privacy: .public)")
+        return capture
+    }
+
+    /// Reopens the microphone when it changed its format or went quiet, keeping
+    /// the samples captured so far. Gives up if it is gone or never delivers.
+    private func checkHealth(deviceID: AudioDeviceID) {
+        guard let capture else { return }
+        let isStalled = capture.timeSinceLastAudio > .seconds(3)
+        guard isStalled || capture.isFormatOutdated else { return }
         do {
-            try restartIfStopped(engine)
+            if isStalled, !capture.hasDeliveredAudio { throw RecorderError.inputStalled }
+            capture.stop()
+            self.capture = try openCapture(deviceID: deviceID)
+            AppLog.recording.notice("microphone reopened stalled=\(isStalled, privacy: .public)")
         } catch {
-            AppLog.recording.error("engine restart failed: \(String(describing: error), privacy: .public)")
+            AppLog.recording.error("microphone lost: \(String(describing: error), privacy: .public)")
+            healthTimer?.cancel()
+            healthTimer = nil
             let callback = onInterrupted
             Task { @MainActor in callback?() }
         }
     }
 
-    /// AVAudioEngine stops itself when the audio hardware configuration
-    /// changes. Selecting a device triggers such a change, and it often lands
-    /// just after the engine has started. Keeps the samples captured so far.
-    private func restartIfStopped(_ engine: AVAudioEngine) throws {
-        guard !engine.isRunning else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        try startCapturing(with: engine)
-        AppLog.recording.notice("engine restarted after configuration change")
-    }
-
-    private func startCapturing(with engine: AVAudioEngine) throws {
-        let input = engine.inputNode
-        let format = input.inputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            AppLog.recording.error("input format invalid (rate=\(format.sampleRate, privacy: .public) ch=\(format.channelCount, privacy: .public))")
-            throw RecorderError.inputUnavailable
-        }
-        AppLog.recording.info("recording from device=\(input.auAudioUnit.deviceID, privacy: .public) rate=\(format.sampleRate, privacy: .public) ch=\(format.channelCount, privacy: .public)")
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
-            self?.append(buffer: buffer)
-        }
-        engine.prepare()
-        try engine.start()
-    }
-
     private func stopOnQueue() -> [Float] {
-        guard isRunning else { return [] }
-        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
-        configurationObserver = nil
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
-        isRunning = false
+        guard let capture else { return [] }
+        healthTimer?.cancel()
+        healthTimer = nil
+        capture.stop()
+        self.capture = nil
         return lock.withLock {
-            acceptingBuffers = false
             // The rate converter holds the last ~60 ms internally; drain it so
             // the end of the utterance isn't clipped.
             samples.append(contentsOf: converter.flush())
@@ -199,27 +166,9 @@ final class AudioRecorder: @unchecked Sendable {
         }
     }
 
-    private static func setInputDevice(_ deviceID: AudioDeviceID, on input: AVAudioInputNode) throws {
-        guard let audioUnit = input.audioUnit else { throw RecorderError.inputUnavailable }
-        var device = deviceID
-        let status = AudioUnitSetProperty(
-            audioUnit,
-            kAudioOutputUnitProperty_CurrentDevice,
-            kAudioUnitScope_Global,
-            0,
-            &device,
-            UInt32(MemoryLayout<AudioDeviceID>.size)
-        )
-        guard status == noErr else {
-            AppLog.recording.error("input device selection failed status=\(status, privacy: .public) device=\(deviceID, privacy: .public)")
-            throw RecorderError.deviceSelectionFailed(status)
-        }
-    }
-
     private func append(buffer: AVAudioPCMBuffer) {
         do {
             let shouldAutoStop: Bool = try lock.withLock {
-                guard acceptingBuffers else { return false }
                 let converted = try converter.convert(buffer: buffer)
                 let bands = analyzer.bandLevels(for: converted)
                 samples.append(contentsOf: converted)

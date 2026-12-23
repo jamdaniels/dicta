@@ -21,6 +21,8 @@ final class DictaAudioConverter {
             guard let fresh = AVAudioConverter(from: buffer.format, to: targetFormat) else {
                 throw ConverterError.unsupportedFormat
             }
+            // Always the first channel; the default map is silent beyond stereo.
+            fresh.channelMap = [0]
             cachedConverter = fresh
             cachedInputFormat = buffer.format
             converter = fresh
@@ -40,7 +42,7 @@ final class DictaAudioConverter {
         let status = converter.convert(to: output, error: &error) { _, outStatus in
             if inputState.didProvideInput {
                 // .noDataNow (not .endOfStream): the converter is reused for the
-                // next tap buffer, and ending the stream finalizes a sample-rate
+                // next buffer, and ending the stream finalizes a sample-rate
                 // converter so later calls yield no output.
                 outStatus.pointee = .noDataNow
                 return nil

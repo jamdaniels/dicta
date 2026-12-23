@@ -16,7 +16,7 @@ final class SpectrumAnalyzer {
     // Adaptive gain so quiet microphones still drive the full visual range:
     // rises quickly toward the loudest recent band, decays slowly between
     // utterances, and never drops below a floor that would blow room noise
-    // up to full scale. Only touched from the audio tap thread.
+    // up to full scale. Only touched while AudioRecorder holds its lock.
     private static let peakFloor: Float = 0.004
     private var adaptivePeak: Float = SpectrumAnalyzer.peakFloor
 

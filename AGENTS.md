@@ -22,6 +22,10 @@ Dicta needs Microphone, Accessibility, and Input Monitoring permissions. Open Se
 
 For the default Fn / Globe hotkey, open macOS Keyboard settings and set the Globe key action to "Do Nothing" when possible. macOS may otherwise also handle Globe key presses.
 
+## Audio Capture
+
+Don't use `AVAudioEngine` (or `AVCaptureSession`) to record the microphone, even if it looks simpler. On macOS 27.2, `AVAudioEngine` occasionally failed to select the microphone and then hung in `inputNode`, leaving the indicator loading for minutes. It is rare and doesn't reproduce on demand, so passing tests don't prove it is gone. `AVCaptureSession` uses the same audio unit internally. Keep `MicrophoneCapture`, which reads the device directly through CoreAudio, and the recorder timeout in `AppState`.
+
 ## Local Model
 
 The first transcription downloads `FluidInference/parakeet-tdt-0.6b-v3-coreml` through FluidAudio. After the model is cached, transcription runs locally.

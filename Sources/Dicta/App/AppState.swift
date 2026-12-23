@@ -102,7 +102,7 @@ final class AppState: ObservableObject {
     var openMainWindowAction: (() -> Void)?
 
     let permissions = PermissionsService()
-    let recorder = AudioRecorder()
+    private(set) var recorder = AudioRecorder()
     let pasteService = PasteService()
     let historyStore: HistoryStore
     let recordingPlayer = RecordingPlayer()
@@ -134,6 +134,7 @@ final class AppState: ObservableObject {
         refreshMicrophoneSelection()
         migrateLegacyHotkeyIfNeeded()
         configureHotkey()
+        configureRecorder()
         configureTimers()
         AppNotification.requestAuthorization()
     }
@@ -334,8 +335,12 @@ final class AppState: ObservableObject {
                 return self.handleEscape()
             }
         }
-        recorder.onAutoStop = { [weak self] in
-            guard let self, self.isRecording else { return }
+    }
+
+    private func configureRecorder() {
+        // A replaced recorder can still report late; ignore it.
+        recorder.onAutoStop = { [weak self, weak recorder] in
+            guard let self, self.recorder === recorder, self.isRecording else { return }
             // The engine still thinks the hotkey session is active; reset
             // it so the next press starts a new dictation.
             self.hotkeyEngine.reset()
@@ -344,8 +349,8 @@ final class AppState: ObservableObject {
             // The user may be talking without watching the screen.
             NSSound.beep()
         }
-        recorder.onInterrupted = { [weak self] in
-            guard let self, self.isRecording else { return }
+        recorder.onInterrupted = { [weak self, weak recorder] in
+            guard let self, self.recorder === recorder, self.isRecording else { return }
             self.hotkeyEngine.reset()
             self.pillWindow.showNotice("Microphone stopped", systemImage: "mic.slash")
             self.stopAndTranscribe()
@@ -484,7 +489,9 @@ final class AppState: ObservableObject {
         let session = recordingSession
         let pressedAt = Date()
         recordingState = .recording(startedAt: pressedAt)
+        let timeout = recorderTimeout(session: session)
         recorder.start(preferredUID: selectedMicrophoneUID) { [weak self] result in
+            timeout.cancel()
             guard let self, session == self.recordingSession else { return }
             switch result {
             case let .success(uid):
@@ -515,10 +522,33 @@ final class AppState: ObservableObject {
         let duration = Date().timeIntervalSince(startedAt)
         let session = recordingSession
         recordingState = .transcribing
+        let timeout = recorderTimeout(session: session)
         recorder.stop { [weak self] samples in
+            timeout.cancel()
             guard let self, session == self.recordingSession else { return }
             self.transcribe(samples: samples, duration: duration)
         }
+    }
+
+    /// Replaces the recorder unless canceled once it has started or stopped.
+    /// Long enough for a slow Bluetooth microphone that is still opening.
+    private func recorderTimeout(session: Int) -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let self, session == self.recordingSession else { return }
+            self.replaceStuckRecorder()
+        }
+    }
+
+    /// CoreAudio calls can block forever, and everything queued on that
+    /// recorder with them. Continue with a new one instead of staying stuck.
+    private func replaceStuckRecorder() {
+        AppLog.recording.fault("recorder did not respond in time; replacing it")
+        recordingSession += 1
+        hotkeyEngine.reset()
+        recorder = AudioRecorder()
+        configureRecorder()
+        fail(withMessage: "Microphone not responding. Try again.")
     }
 
     private static let noAudioMessage = "No audio detected — test your microphone in Settings"

@@ -25,7 +25,7 @@ import Testing
         #expect((samples.map(abs).max() ?? 0) > 0.1)
     }
 
-    // Streaming regression: the converter is reused across tap buffers, so a
+    // Streaming regression: the converter is reused across buffers, so a
     // second convert call must still produce audio (signalling endOfStream
     // after the first call used to finalize the rate converter).
     @Test func sequentialBuffersKeepProducingAudio() throws {
