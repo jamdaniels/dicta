@@ -10,13 +10,15 @@ struct HeatMap: View {
 
     /// Word counts at which a day moves up one color. Fixed rather than based
     /// on the user's average, so a day never changes color later. Busier days
-    /// stand out more: darker in light mode, lighter in dark mode.
+    /// stand out more: darker in light mode, lighter in dark mode. Days close to
+    /// `maxWords` are rare, so they burn instead.
     private static let levels: [(minWords: Int, color: Color)] = [
         (1, Color(light: 0xD5D9FB, dark: 0x30345C)),
         (2_000, Color(light: 0xA9B1F5, dark: 0x474F94)),
         (5_000, Color(light: 0x7E89EF, dark: 0x6470CF)),
-        (10_000, Color(light: 0x3B45B8, dark: 0xB9C0FF)),
     ]
+    private static let maxWords = 7_500
+    private static let recordWords = maxWords * 9 / 10
     private static let cellSize: CGFloat = 28
     private static let spacing: CGFloat = 4
     private static let labelHeight: CGFloat = 14
@@ -49,8 +51,7 @@ struct HeatMap: View {
         Button {
             onSelect(day.date)
         } label: {
-            RoundedRectangle(cornerRadius: 5)
-                .fill(fill(for: day.words))
+            background(for: day)
                 .overlay {
                     if hoveredDay == day.date {
                         RoundedRectangle(cornerRadius: 5)
@@ -92,6 +93,14 @@ struct HeatMap: View {
                 .position(x: min(max(x, 80), Self.width - 80), y: rowTop - 15)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private func background(for day: HistoryStore.DayTotal) -> some View {
+        if day.words >= Self.recordWords {
+            BurningTile(cornerRadius: 5, phase: Double(calendar.component(.day, from: day.date)))
+        } else {
+            RoundedRectangle(cornerRadius: 5).fill(fill(for: day.words))
         }
     }
 

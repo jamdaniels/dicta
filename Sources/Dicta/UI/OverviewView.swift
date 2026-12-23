@@ -55,6 +55,10 @@ private struct OverviewContent: View {
                 figure(stats.wordsPerMinute, label: "words per minute")
             }
         }
+        .overlay(alignment: .topTrailing) {
+            TileField()
+                .padding(18)
+        }
     }
 
     private func figure(_ value: Int, label: String) -> some View {
