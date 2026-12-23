@@ -13,9 +13,9 @@ struct HeatMap: View {
     /// stand out more: darker in light mode, lighter in dark mode.
     private static let levels: [(minWords: Int, color: Color)] = [
         (1, Color(light: 0xD5D9FB, dark: 0x30345C)),
-        (300, Color(light: 0xA9B1F5, dark: 0x474F94)),
-        (800, Color(light: 0x7E89EF, dark: 0x6470CF)),
-        (1500, Color(light: 0x3B45B8, dark: 0xB9C0FF)),
+        (2_000, Color(light: 0xA9B1F5, dark: 0x474F94)),
+        (5_000, Color(light: 0x7E89EF, dark: 0x6470CF)),
+        (10_000, Color(light: 0x3B45B8, dark: 0xB9C0FF)),
     ]
     private static let cellSize: CGFloat = 28
     private static let spacing: CGFloat = 4
