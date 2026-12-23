@@ -10,15 +10,15 @@ struct DictaApp: App {
         MenuBarExtra {
             Button("Open") {
                 state.selectedSection = .overview
-                openMainWindow()
+                state.openMainWindow()
             }
             Button("History") {
                 state.selectedSection = .history
-                openMainWindow()
+                state.openMainWindow()
             }
             Button("Settings") {
                 state.selectedSection = .settings
-                openMainWindow()
+                state.openMainWindow()
             }
             Divider()
             Button("Quit") { NSApp.terminate(nil) }
@@ -46,10 +46,5 @@ struct DictaApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
-    }
-
-    private func openMainWindow() {
-        openWindow(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
     }
 }

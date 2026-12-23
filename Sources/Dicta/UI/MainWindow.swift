@@ -10,6 +10,8 @@ enum MainSection: String, CaseIterable, Identifiable {
 
 struct MainWindow: View {
     @EnvironmentObject private var state: AppState
+    /// View state survives closing the window, so each opening gets new views.
+    @State private var session = 0
 
     var body: some View {
         Group {
@@ -22,10 +24,21 @@ struct MainWindow: View {
                 SettingsView()
             }
         }
+        .id(session)
         // Wide enough that History's search field never pushes the tabs off center.
         .frame(minWidth: 660, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
         .steadyTitleBar()
         .navigationTitle(state.selectedSection.rawValue)
+        // A Dock icon and app switcher entry only while the window is open. Set here
+        // too for windows macOS restores at launch.
+        .onAppear { NSApp.setActivationPolicy(.regular) }
+        .onDisappear {
+            NSApp.setActivationPolicy(.accessory)
+            // Closing the window, unlike switching tabs, starts History over at
+            // the latest dictation.
+            state.selectedTranscriptID = nil
+            session += 1
+        }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Section", selection: $state.selectedSection) {

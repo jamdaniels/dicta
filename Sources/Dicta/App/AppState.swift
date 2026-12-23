@@ -294,6 +294,8 @@ final class AppState: ObservableObject {
     }
 
     func openMainWindow() {
+        // Before activating, or the menu bar keeps showing the previous app's menus.
+        NSApp.setActivationPolicy(.regular)
         openMainWindowAction?()
         NSApp.activate(ignoringOtherApps: true)
     }
