@@ -17,7 +17,7 @@ struct HeatMap: View {
         (2_000, Color(light: 0xA9B1F5, dark: 0x474F94)),
         (5_000, Color(light: 0x7E89EF, dark: 0x6470CF)),
     ]
-    private static let maxWords = 7_500
+    private static let maxWords = 10_000
     private static let recordWords = maxWords * 9 / 10
     private static let cellSize: CGFloat = 28
     private static let spacing: CGFloat = 4
@@ -99,14 +99,11 @@ struct HeatMap: View {
     @ViewBuilder private func background(for day: HistoryStore.DayTotal) -> some View {
         if day.words >= Self.recordWords {
             BurningTile(cornerRadius: 5, phase: Double(calendar.component(.day, from: day.date)))
+        } else if let level = Self.levels.last(where: { day.words >= $0.minWords }) {
+            RoundedRectangle(cornerRadius: 5).pressedFill(level.color)
         } else {
-            RoundedRectangle(cornerRadius: 5).fill(fill(for: day.words))
+            RoundedRectangle(cornerRadius: 5).fill(.quaternary)
         }
-    }
-
-    private func fill(for words: Int) -> AnyShapeStyle {
-        guard let level = Self.levels.last(where: { words >= $0.minWords }) else { return AnyShapeStyle(.quaternary) }
-        return AnyShapeStyle(level.color)
     }
 
     private func description(of day: HistoryStore.DayTotal) -> String {

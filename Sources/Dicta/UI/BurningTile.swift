@@ -19,7 +19,7 @@ struct BurningTile: View {
             // Two sines that never line up, so the glow doesn't visibly repeat.
             let flicker = 0.75 + 0.15 * sin(time * 2.3) + 0.1 * sin(time * 5.9)
             shape
-                .fill(Self.fill)
+                .pressedFill(Self.fill)
                 .background {
                     ZStack {
                         shape.fill(Self.glow).opacity(0.3)

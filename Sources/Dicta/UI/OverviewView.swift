@@ -84,15 +84,15 @@ private struct OverviewContent: View {
                 .fixedSize()
                 .accessibilityElement(children: .combine)
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                    durationBar("Speaking", stats.speakingTime, color: Color.dictaLavender)
-                    durationBar("Typing", stats.typingTime, color: .tertiary)
+                    durationBar("Speaking", stats.speakingTime, color: .dictaLavender)
+                    durationBar("Typing", stats.typingTime, color: Color(light: 0xB5B5B5, dark: 0x606160))
                 }
                 .help("Typing is estimated at \(Int(HistoryStore.OverviewStats.typingWordsPerMinute)) words per minute")
             }
         }
     }
 
-    private func durationBar(_ label: String, _ time: TimeInterval, color: some ShapeStyle) -> some View {
+    private func durationBar(_ label: String, _ time: TimeInterval, color: Color) -> some View {
         let longest = max(stats.speakingTime, stats.typingTime)
         return GridRow {
             Text(label)
@@ -100,7 +100,7 @@ private struct OverviewContent: View {
                 HStack(spacing: 10) {
                     // The rest of the width is left for the duration label.
                     UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
-                        .fill(color)
+                        .pressedFill(color, depth: 4)
                         .frame(width: longest > 0 ? max(2, (proxy.size.width - 80) * time / longest) : 2)
                     Text(Self.duration(time))
                         .monospacedDigit()
