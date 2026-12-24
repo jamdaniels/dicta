@@ -16,14 +16,16 @@ struct DictaApp: App {
                 state.selectedSection = .history
                 state.openMainWindow()
             }
-            Button("Settings") {
+            Button("Settings…") {
                 state.selectedSection = .settings
                 state.openMainWindow()
             }
+            .keyboardShortcut(",")
             Divider()
             MicrophonePicker(state: state)
             Divider()
             Button("Quit") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
         } label: {
             // The icon stays constant while recording — macOS already shows its
             // own microphone indicator in the menu bar.
