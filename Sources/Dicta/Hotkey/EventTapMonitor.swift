@@ -11,6 +11,9 @@ final class EventTapMonitor {
     /// Esc press canceled an active dictation and must not reach the frontmost
     /// app; false lets the event pass through untouched.
     var onEscape: (() -> Bool)?
+    /// Called on the main thread from the tap callback when the user presses
+    /// the paste shortcut, before the frontmost app receives it.
+    var onUserPaste: (() -> Void)?
 
     /// While true, events pass through without triggering the hotkey
     /// (used while Settings is capturing a new shortcut).
@@ -89,6 +92,13 @@ final class EventTapMonitor {
                 releaseActiveHotkey()
             }
             return Unmanaged.passUnretained(event)
+        }
+        if type == .keyDown, PastePolicy().isUserPaste(
+            keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)),
+            flags: event.flags,
+            sourceUserData: event.getIntegerValueField(.eventSourceUserData)
+        ) {
+            onUserPaste?()
         }
         if isSuspended {
             return Unmanaged.passUnretained(event)
