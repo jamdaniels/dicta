@@ -365,6 +365,11 @@ final class AppState: ObservableObject {
                 return self.handleEscape()
             }
         }
+        // Synchronous for the same reason: the clipboard must be back before the
+        // paste reaches the frontmost app.
+        eventTap.onUserPaste = { [weak self] in
+            MainActor.assumeIsolated { self?.pasteService.restorePendingContents() }
+        }
     }
 
     private func configureRecorder() {

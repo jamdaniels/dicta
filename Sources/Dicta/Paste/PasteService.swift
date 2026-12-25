@@ -19,6 +19,18 @@ struct PastePolicy {
     func shouldRestorePasteboard(expectedChangeCount: Int, currentChangeCount: Int) -> Bool {
         expectedChangeCount == currentChangeCount
     }
+
+    /// Whether a key press is the user's own paste shortcut (including variants
+    /// like Shift-Command-V) rather than the one Dicta synthesizes.
+    func isUserPaste(keyCode: UInt16, flags: CGEventFlags, sourceUserData: Int64) -> Bool {
+        Int(keyCode) == kVK_ANSI_V
+            && flags.contains(.maskCommand)
+            && !flags.contains(.maskControl)
+            && sourceUserData != Self.synthesizedPasteMarker
+    }
+
+    /// Tags Dicta's own Command-V so the event tap can tell it from the user's.
+    static let synthesizedPasteMarker: Int64 = 0x4469_6374_61
 }
 
 @MainActor
@@ -51,18 +63,28 @@ final class PasteService {
             synthesizePaste()
             Task { [self] in
                 try? await Task.sleep(for: Self.restoreDelay)
-                if pendingRestore?.changeCount == transcriptChangeCount { pendingRestore = nil }
-                guard policy.shouldRestorePasteboard(
-                    expectedChangeCount: transcriptChangeCount,
-                    currentChangeCount: NSPasteboard.general.changeCount
-                ) else {
-                    AppLog.paste.info("pasteboard changed before restore; preserving newer contents")
-                    return
-                }
-                snapshot.restore()
+                // Already restored by a user paste, or replaced by a newer dictation.
+                guard pendingRestore?.changeCount == transcriptChangeCount else { return }
+                restorePendingContents()
             }
             AppLog.paste.info("paste inserted")
         }
+    }
+
+    /// Puts the user's own clipboard back if the transcript is still on it.
+    /// Called when the restore delay ends, or earlier when the user pastes, so
+    /// that their paste gets their contents instead of the transcript again.
+    func restorePendingContents() {
+        guard let pending = pendingRestore else { return }
+        pendingRestore = nil
+        guard policy.shouldRestorePasteboard(
+            expectedChangeCount: pending.changeCount,
+            currentChangeCount: NSPasteboard.general.changeCount
+        ) else {
+            AppLog.paste.info("pasteboard changed before restore; preserving newer contents")
+            return
+        }
+        pending.snapshot.restore()
     }
 
     /// While a restore is pending the clipboard holds the previous transcript,
@@ -80,6 +102,8 @@ final class PasteService {
         let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
         keyDown?.flags = .maskCommand
         keyUp?.flags = .maskCommand
+        keyDown?.setIntegerValueField(.eventSourceUserData, value: PastePolicy.synthesizedPasteMarker)
+        keyUp?.setIntegerValueField(.eventSourceUserData, value: PastePolicy.synthesizedPasteMarker)
         keyDown?.post(tap: .cghidEventTap)
         keyUp?.post(tap: .cghidEventTap)
     }
