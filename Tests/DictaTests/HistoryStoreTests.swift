@@ -81,25 +81,16 @@ import Testing
         #expect(try store.loadLatest(on: day)?.text == "latest")
     }
 
-    @Test func openWithRecoveryReplacesGarbageFile() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("history.sqlite")
-        try Data("not a database".utf8).write(to: url)
-
-        let store = HistoryStore.openWithRecovery(url: url)
-        try store.insert(text: "recovered", durationSec: 1)
-        #expect(try store.fetchRecent().map(\.text) == ["recovered"])
-    }
-
-    @Test func openWithRecoveryPreservesCorruptFile() throws {
+    @Test func openWithRecoveryStartsFreshAndKeepsTheCorruptFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("history.sqlite")
         let garbage = Data("not a database".utf8)
         try garbage.write(to: url)
 
-        _ = HistoryStore.openWithRecovery(url: url)
+        let store = HistoryStore.openWithRecovery(url: url)
+        try store.insert(text: "recovered", durationSec: 1)
+        #expect(try store.fetchRecent().map(\.text) == ["recovered"])
 
         let preserved = try FileManager.default.contentsOfDirectory(atPath: dir.path)
             .filter { $0.hasPrefix("history.sqlite.corrupt-") }

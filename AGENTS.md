@@ -5,12 +5,16 @@ Dicta is a local-first macOS menu-bar dictation app. Press the configured hotkey
 ## Build and Run
 
 ```bash
-swift build
-swift test
+swift build --disable-keychain
+swift test --disable-keychain
 ./script/build_and_run.sh --verify
 ```
 
-If `swift test` fails with `no such module 'Testing'`, the active developer directory is the Command Line Tools, which lack Swift Testing. Run with the full Xcode toolchain instead: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test` (or `sudo xcode-select -s /Applications/Xcode.app` once).
+Without `--disable-keychain`, SwiftPM asks for the GitHub login in the keychain before it downloads FluidAudio's binaries, and waits until someone answers. The downloads are public.
+
+The tests need no permissions, keychain, microphone or network, and they leave the clipboard alone. Keep it that way: test the policies and services with stand-ins, and use the running app only for what needs a real microphone, hotkey or paste.
+
+If `swift test` fails with `no such module 'Testing'`, the active developer directory is the Command Line Tools, which lack Swift Testing. Run with the full Xcode toolchain instead: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-keychain` (or `sudo xcode-select -s /Applications/Xcode.app` once).
 
 Use `./script/build_and_run.sh` for local app launches. It stages `dist/Dicta.app`, signs it with your Developer ID when available, and opens the bundle so macOS permissions attach to the app instead of a bare SwiftPM executable.
 

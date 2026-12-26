@@ -21,10 +21,12 @@ cd "$ROOT_DIR"
 # binary with the deployment target (14.0) as its SDK version. AppKit then runs
 # the app in compatibility mode with old window chrome. Pass the SDK explicitly.
 SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
-SDK_FLAGS=(-Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK_PATH")
+# The packages are public. Without --disable-keychain, SwiftPM asks for the GitHub login in the keychain
+# before it downloads FluidAudio's binaries.
+SWIFT_FLAGS=(--disable-keychain -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK_PATH")
 
-swift build -c "$CONFIG" "${SDK_FLAGS[@]}"
-BUILD_BINARY="$(swift build -c "$CONFIG" "${SDK_FLAGS[@]}" --show-bin-path)/$APP_NAME"
+swift build -c "$CONFIG" "${SWIFT_FLAGS[@]}"
+BUILD_BINARY="$(swift build -c "$CONFIG" "${SWIFT_FLAGS[@]}" --show-bin-path)/$APP_NAME"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES"

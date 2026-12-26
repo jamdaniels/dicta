@@ -25,33 +25,6 @@ import Testing
         #expect(int16(at: 46, in: data) == Int16.max)
     }
 
-    @Test func multipartPlacesFileLastAndDoesNotEmbedAuth() {
-        let body = MultipartFormData.build(
-            fields: [
-                MultipartField(name: "format", value: "true"),
-                MultipartField(name: "language", value: "en")
-            ],
-            file: MultipartFile(
-                fieldName: "file",
-                fileName: "dicta.wav",
-                mimeType: "audio/wav",
-                data: Data("abc".utf8)
-            ),
-            boundary: "test-boundary"
-        )
-        let text = String(data: body.data, encoding: .utf8) ?? ""
-        let formatRange = text.range(of: "name=\"format\"")
-        let languageRange = text.range(of: "name=\"language\"")
-        let fileRange = text.range(of: "name=\"file\"; filename=\"dicta.wav\"")
-
-        #expect(formatRange != nil)
-        #expect(languageRange != nil)
-        #expect(fileRange != nil)
-        #expect(formatRange!.lowerBound < fileRange!.lowerBound)
-        #expect(languageRange!.lowerBound < fileRange!.lowerBound)
-        #expect(!text.contains("Authorization"))
-    }
-
     @Test func requestBuilderAddsHeadersAndMultipartBody() {
         let request = XAITranscriber.makeRequest(
             apiKey: "test-key",
@@ -68,6 +41,7 @@ import Testing
         #expect(body.contains("name=\"format\"\r\n\r\ntrue"))
         #expect(body.contains("name=\"language\"\r\n\r\nen"))
         #expect(body.contains("name=\"filler_words\"\r\n\r\nfalse"))
+        #expect(!body.contains("test-key"))
         if let fileRange = body.range(of: "name=\"file\""), let languageRange = body.range(of: "name=\"language\"") {
             #expect(fileRange.lowerBound > languageRange.lowerBound)
         } else {
@@ -96,26 +70,6 @@ import Testing
         #expect(messages?.last?["content"] == "hello comma world")
         #expect(messages?.first?["content"]?.contains("Remove filler words") == true)
         #expect(messages?.first?["content"]?.contains("Return only the corrected transcript") == true)
-    }
-
-    @Test func successfulResponseReturnsTrimmedTextAndSendsExpectedRequest() async throws {
-        let session = makeSession { request in
-            #expect(request.url?.absoluteString == "https://example.test/stt")
-            #expect(request.httpMethod == "POST")
-            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
-            #expect(request.value(forHTTPHeaderField: "Content-Type")?.contains("multipart/form-data; boundary=") == true)
-            return response(status: 200, body: #"{"text":" hello xAI "}"#)
-        }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
-            endpoint: URL(string: "https://example.test/stt")!,
-            session: session
-        )
-
-        let text = try await transcriber.transcribe(samples: [0, 0.1, 0.2])
-
-        #expect(text == "hello xAI")
     }
 
     @Test func transientFailuresAreRetriedBeforeSuccess() async throws {
