@@ -23,9 +23,14 @@ struct HotkeyRecorderField: View {
         HStack(spacing: 6) {
             keycap
             if isRecording {
-                Text("Esc to cancel")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                Button {
+                    stopRecording()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.hover)
+                .help("Cancel (Esc)")
+                .accessibilityLabel("Cancel shortcut recording")
             } else if canRemove {
                 Button {
                     onRemove()
@@ -47,6 +52,8 @@ struct HotkeyRecorderField: View {
         } label: {
             Text(label)
                 .textSelection(.disabled)
+                .lineLimit(1)
+                .fixedSize()
                 .font(.system(.body, design: .rounded).weight(.medium))
                 .foregroundStyle(isRecording || spec == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .padding(.horizontal, 12)
@@ -67,7 +74,7 @@ struct HotkeyRecorderField: View {
     }
 
     private var label: String {
-        if isRecording { return "Press a key or combination…" }
+        if isRecording { return "Press keys…" }
         if let spec { return spec.displayName }
         return "Set a shortcut…"
     }
