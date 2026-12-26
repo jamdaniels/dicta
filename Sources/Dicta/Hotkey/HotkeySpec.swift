@@ -40,46 +40,29 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         return limited.isEmpty ? [.defaultHotkey] : limited
     }
 
-    /// Device-specific CGEventFlags bits (NX_DEVICE*KEYMASK) per modifier key
-    /// code, so left and right variants of the same modifier are
+    /// Names and device-specific CGEventFlags bits (NX_DEVICE*KEYMASK) per
+    /// modifier key code, so left and right variants of the same modifier are
     /// distinguishable in flagsChanged events.
-    static let modifierKeyFlagBits: [UInt16: UInt64] = [
-        54: 0x0010, // right command
-        55: 0x0008, // left command
-        56: 0x0002, // left shift
-        58: 0x0020, // left option
-        59: 0x0001, // left control
-        60: 0x0004, // right shift
-        61: 0x0040, // right option
-        62: 0x2000  // right control
+    private static let modifierKeys: [UInt16: (name: String, flagBit: UInt64)] = [
+        54: ("Right ⌘", 0x0010),
+        55: ("Left ⌘", 0x0008),
+        56: ("Left ⇧", 0x0002),
+        58: ("Left ⌥", 0x0020),
+        59: ("Left ⌃", 0x0001),
+        60: ("Right ⇧", 0x0004),
+        61: ("Right ⌥", 0x0040),
+        62: ("Right ⌃", 0x2000),
     ]
 
-    static func modifierKeyName(_ code: UInt16) -> String {
-        switch code {
-        case 54: return "Right ⌘"
-        case 55: return "Left ⌘"
-        case 56: return "Left ⇧"
-        case 58: return "Left ⌥"
-        case 59: return "Left ⌃"
-        case 60: return "Right ⇧"
-        case 61: return "Right ⌥"
-        case 62: return "Right ⌃"
-        default: return "Modifier \(code)"
-        }
+    /// Whether the modifier key with this code is down, or nil if it isn't one.
+    static func isModifierKeyDown(_ code: UInt16, flags: CGEventFlags) -> Bool? {
+        modifierKeys[code].map { flags.rawValue & $0.flagBit != 0 }
     }
 
-    init(singleKey keyCode: UInt16) throws {
-        guard keyCode != Self.escapeKeyCode else { throw HotkeySpecError.escapeNotAssignable }
-        self = .key(keyCode)
-    }
-
-    init(modifiers: ModifierSet, keyCode: UInt16) throws {
-        guard keyCode != Self.escapeKeyCode else { throw HotkeySpecError.escapeNotAssignable }
-        guard !modifiers.isEmpty else {
-            self = .key(keyCode)
-            return
-        }
-        self = .modifiedKey(modifiers: modifiers, keyCode: keyCode)
+    /// Nil for Escape, which always cancels.
+    init?(modifiers: ModifierSet, keyCode: UInt16) {
+        guard keyCode != Self.escapeKeyCode else { return nil }
+        self = modifiers.isEmpty ? .key(keyCode) : .modifiedKey(modifiers: modifiers, keyCode: keyCode)
     }
 
     /// The key code for keyDown-based hotkeys; nil for modifier-only hotkeys
@@ -108,7 +91,7 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         case .fn:
             return "Fn / Globe"
         case let .modifierKey(code):
-            return Self.modifierKeyName(code)
+            return Self.modifierKeys[code]?.name ?? "Modifier \(code)"
         case let .key(code):
             return keyName(code)
         case let .modifiedKey(modifiers, code):
@@ -121,19 +104,10 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         case .fn, .modifierKey:
             return false
         case let .key(code):
-            return keyCode == code && modifierSet(from: flags).isEmpty
+            return keyCode == code && ModifierSet(flags).isEmpty
         case let .modifiedKey(modifiers, code):
-            return keyCode == code && modifierSet(from: flags) == modifiers
+            return keyCode == code && ModifierSet(flags) == modifiers
         }
-    }
-
-    private func modifierSet(from flags: CGEventFlags) -> ModifierSet {
-        var modifiers: ModifierSet = []
-        if flags.contains(.maskCommand) { modifiers.insert(.command) }
-        if flags.contains(.maskAlternate) { modifiers.insert(.option) }
-        if flags.contains(.maskControl) { modifiers.insert(.control) }
-        if flags.contains(.maskShift) { modifiers.insert(.shift) }
-        return modifiers
     }
 
     private static let keyNames: [UInt16: String] = [
@@ -154,6 +128,12 @@ enum HotkeySpec: Codable, Equatable, Hashable {
     }
 }
 
-enum HotkeySpecError: Error, Equatable {
-    case escapeNotAssignable
+extension HotkeySpec.ModifierSet {
+    init(_ flags: CGEventFlags) {
+        self = []
+        if flags.contains(.maskCommand) { insert(.command) }
+        if flags.contains(.maskAlternate) { insert(.option) }
+        if flags.contains(.maskControl) { insert(.control) }
+        if flags.contains(.maskShift) { insert(.shift) }
+    }
 }

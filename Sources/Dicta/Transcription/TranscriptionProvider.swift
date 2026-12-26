@@ -35,6 +35,32 @@ enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
             return .openRouter
         }
     }
+
+    /// What a key of this provider looks like; nil for the local models.
+    var apiKeyPlaceholder: String? {
+        switch self {
+        case .localParakeet, .localCohere:
+            return nil
+        case .xai:
+            return "xai-..."
+        case .openRouter:
+            return "sk-or-..."
+        }
+    }
+
+    /// Where recordings are processed.
+    var privacyNote: String {
+        switch self {
+        case .localParakeet:
+            return "Parakeet runs locally after a one-time download. Audio stays on this Mac."
+        case .localCohere:
+            return "Cohere Transcribe 2 Nano runs locally after a one-time download. Audio stays on this Mac."
+        case .xai:
+            return "xAI sends each completed recording to the xAI Speech to Text API for transcription and formatting."
+        case .openRouter:
+            return "OpenRouter sends each completed recording to the selected model's provider."
+        }
+    }
 }
 
 enum TranscriptionCleanupLevel: String, Codable, CaseIterable, Identifiable {

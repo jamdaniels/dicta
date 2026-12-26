@@ -8,19 +8,10 @@ struct DictaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            Button("Open") {
-                state.selectedSection = .overview
-                state.openMainWindow()
-            }
-            Button("History") {
-                state.selectedSection = .history
-                state.openMainWindow()
-            }
-            Button("Settings…") {
-                state.selectedSection = .settings
-                state.openMainWindow()
-            }
-            .keyboardShortcut(",")
+            Button("Open") { state.openMainWindow(at: .overview) }
+            Button("History") { state.openMainWindow(at: .history) }
+            Button("Settings…") { state.openMainWindow(at: .settings) }
+                .keyboardShortcut(",")
             Divider()
             MicrophonePicker(state: state)
             Divider()

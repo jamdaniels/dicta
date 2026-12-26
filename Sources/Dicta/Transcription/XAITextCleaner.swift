@@ -1,15 +1,5 @@
 import Foundation
 
-enum XAITextCleanerError: Error {
-    case rejectedAPIKey
-    case rateLimited
-    case badRequest
-    case serverError
-    case network(Error)
-    case invalidResponse
-    case emptyResponse
-}
-
 struct XAITextCleaner: @unchecked Sendable {
     private struct Message: Encodable {
         let role: String
@@ -44,77 +34,29 @@ struct XAITextCleaner: @unchecked Sendable {
         let choices: [Choice]
     }
 
-    private let apiKey: String
-    private let endpoint: URL
-    private let session: URLSession
-    private let model: String
+    private static let model = "grok-4.3"
 
-    init(
-        apiKey: String,
-        endpoint: URL = URL(string: "https://api.x.ai/v1/chat/completions")!,
-        session: URLSession = .shared,
-        model: String = "grok-4.3"
-    ) {
-        self.apiKey = apiKey
-        self.endpoint = endpoint
-        self.session = session
-        self.model = model
-    }
+    let apiKey: String
+    let endpoint: URL
+    let session: URLSession
 
+    /// Returns the cleaned-up text of a trimmed, non-empty transcript.
     func clean(_ transcript: String, level: TranscriptionCleanupLevel) async throws -> String {
-        guard level != .none else { return transcript }
-        let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return trimmed }
-
-        let request = try Self.makeRequest(
-            apiKey: apiKey,
-            endpoint: endpoint,
-            model: model,
-            transcript: trimmed,
-            level: level
-        )
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw XAITextCleanerError.network(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw XAITextCleanerError.invalidResponse
-        }
-
-        switch http.statusCode {
-        case 200..<300:
-            let output = try JSONDecoder().decode(ResponseBody.self, from: data)
-                .choices
-                .first?
-                .message
-                .content?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !output.isEmpty else {
-                throw XAITextCleanerError.emptyResponse
-            }
-            return output
-        case 400:
-            throw XAITextCleanerError.badRequest
-        case 401, 403:
-            throw XAITextCleanerError.rejectedAPIKey
-        case 429:
-            throw XAITextCleanerError.rateLimited
-        case 500...599:
-            throw XAITextCleanerError.serverError
-        default:
-            throw XAITextCleanerError.invalidResponse
-        }
+        let request = try Self.makeRequest(apiKey: apiKey, endpoint: endpoint, transcript: transcript, level: level)
+        let data = try await CloudTranscription.send(request, session: session, failure: XAITranscriberError.self)
+        let output = try JSONDecoder().decode(ResponseBody.self, from: data)
+            .choices
+            .first?
+            .message
+            .content?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !output.isEmpty else { throw XAITranscriberError.emptyTranscript }
+        return output
     }
 
     static func makeRequest(
         apiKey: String,
         endpoint: URL,
-        model: String = "grok-4.3",
         transcript: String,
         level: TranscriptionCleanupLevel
     ) throws -> URLRequest {
@@ -126,7 +68,7 @@ struct XAITextCleaner: @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let body = RequestBody(
-            model: model,
+            model: Self.model,
             messages: [
                 Message(role: "system", content: systemPrompt(for: level)),
                 Message(role: "user", content: transcript)

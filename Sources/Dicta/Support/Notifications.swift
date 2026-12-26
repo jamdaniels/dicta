@@ -7,16 +7,23 @@ enum AppNotification {
     }
 
     static func secureInputBlockedInsertion() {
-        let content = UNMutableNotificationContent()
-        content.title = "Dicta copied the transcript"
-        content.body = "Secure input blocked automatic insertion. The transcript is on your clipboard."
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        post(
+            title: "Dicta copied the transcript",
+            body: "Secure input blocked automatic insertion. The transcript is on your clipboard."
+        )
     }
 
     static func cloudKeyFailedFellBackToLocal(reason: String) {
+        post(
+            title: "Dicta used the local model",
+            body: "\(reason). Dictation used local transcription instead."
+        )
+    }
+
+    private static func post(title: String, body: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Dicta used the local model"
-        content.body = "\(reason). Dictation used local transcription instead."
+        content.title = title
+        content.body = body
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 }

@@ -74,21 +74,15 @@ import Testing
 
     @Test func transientFailuresAreRetriedBeforeSuccess() async throws {
         let log = RequestLog()
-        let session = makeSession { request in
+        let transcriber = makeTranscriber(XAITranscriptionConfig(maxRetryCount: 2, retryDelayNanoseconds: 0)) { request in
             log.append(request.url?.path ?? "")
             if log.paths.count < 3 {
                 return response(status: 500, body: #"{"error":"temporary"}"#, url: request.url)
             }
             return response(status: 200, body: #"{"text":" recovered transcript "}"#, url: request.url)
         }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(maxRetryCount: 2, retryDelayNanoseconds: 0),
-            endpoint: URL(string: "https://example.test/stt")!,
-            session: session
-        )
 
-        let text = try await transcriber.transcribe(samples: [0, 0.1])
+        let text = try await transcriber.transcribe(samples: [0, 0.1]).text
 
         #expect(text == "recovered transcript")
         #expect(log.paths == ["/stt", "/stt", "/stt"])
@@ -96,19 +90,12 @@ import Testing
 
     @Test func cleanupNoneDoesNotCallChatEndpoint() async throws {
         let log = RequestLog()
-        let session = makeSession { request in
+        let transcriber = makeTranscriber(XAITranscriptionConfig(cleanupLevel: .none)) { request in
             log.append(request.url?.path ?? "")
             return response(status: 200, body: #"{"text":" raw transcript "}"#, url: request.url)
         }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(cleanupLevel: .none),
-            endpoint: URL(string: "https://example.test/stt")!,
-            cleanupEndpoint: URL(string: "https://example.test/chat/completions")!,
-            session: session
-        )
 
-        let result = try await transcriber.transcribeResult(samples: [0, 0.1])
+        let result = try await transcriber.transcribe(samples: [0, 0.1])
 
         #expect(result.text == "raw transcript")
         #expect(result.rawText == nil)
@@ -117,7 +104,7 @@ import Testing
 
     @Test func cleanupLightCallsChatEndpointAndReturnsCleanedText() async throws {
         let log = RequestLog()
-        let session = makeSession { request in
+        let transcriber = makeTranscriber(XAITranscriptionConfig(cleanupLevel: .light)) { request in
             log.append(request.url?.path ?? "")
             if request.url?.path == "/chat/completions" {
                 let json = try jsonObject(from: bodyData(from: request))
@@ -132,15 +119,8 @@ import Testing
             }
             return response(status: 200, body: #"{"text":"hello comma world"}"#, url: request.url)
         }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(cleanupLevel: .light),
-            endpoint: URL(string: "https://example.test/stt")!,
-            cleanupEndpoint: URL(string: "https://example.test/chat/completions")!,
-            session: session
-        )
 
-        let result = try await transcriber.transcribeResult(samples: [0, 0.1])
+        let result = try await transcriber.transcribe(samples: [0, 0.1])
 
         #expect(result.text == "Hello, world.")
         #expect(result.rawText == "hello comma world")
@@ -149,123 +129,87 @@ import Testing
 
     @Test func cleanupFailureFallsBackToTranscript() async throws {
         let log = RequestLog()
-        let session = makeSession { request in
+        let transcriber = makeTranscriber(XAITranscriptionConfig(cleanupLevel: .readable)) { request in
             log.append(request.url?.path ?? "")
             if request.url?.path == "/chat/completions" {
                 return response(status: 500, body: #"{"error":"temporary"}"#, url: request.url)
             }
             return response(status: 200, body: #"{"text":"raw transcript"}"#, url: request.url)
         }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(cleanupLevel: .readable),
-            endpoint: URL(string: "https://example.test/stt")!,
-            cleanupEndpoint: URL(string: "https://example.test/chat/completions")!,
-            session: session
-        )
 
-        let result = try await transcriber.transcribeResult(samples: [0, 0.1])
+        let result = try await transcriber.transcribe(samples: [0, 0.1])
 
         #expect(result.text == "raw transcript")
         #expect(result.rawText == nil)
         #expect(log.paths == ["/stt", "/chat/completions"])
     }
 
-    @Test func missingAPIKeyFailsBeforeRequest() async throws {
-        URLProtocolMock.handler = { _ in
+    @Test func missingAPIKeyFailsBeforeRequest() async {
+        let error = await failure(apiKey: " ") { _ in
             Issue.record("Request should not be made without an API key")
             return response(status: 200, body: #"{"text":"unexpected"}"#)
         }
-        let transcriber = XAITranscriber(
-            apiKey: " ",
-            endpoint: URL(string: "https://example.test/stt")!,
-            session: makeSession()
-        )
+        guard case .missingAPIKey = error else {
+            Issue.record("Expected missingAPIKey, got \(String(describing: error))")
+            return
+        }
+    }
 
+    @Test(arguments: [
+        (401, "rejectedAPIKey"),
+        (403, "rejectedAPIKey"),
+        (429, "rateLimited"),
+        (500, "serverError")
+    ])
+    func httpErrorsMapToTypedFailures(status: Int, expected: String) async {
+        let error = await failure { _ in response(status: status, body: #"{"error":"nope"}"#) }
+        #expect(error.map { String(describing: $0) } == expected)
+    }
+
+    @Test func networkErrorMapsToTypedFailure() async {
+        let error = await failure { _ in throw URLError(.notConnectedToInternet) }
+        guard case .network = error else {
+            Issue.record("Expected network error, got \(String(describing: error))")
+            return
+        }
+    }
+
+    @Test func emptyTextFails() async {
+        let error = await failure { _ in response(status: 200, body: #"{"text":"   "}"#) }
+        guard case .emptyTranscript = error else {
+            Issue.record("Expected emptyTranscript, got \(String(describing: error))")
+            return
+        }
+    }
+
+    private func failure(
+        apiKey: String = "test-key",
+        handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
+    ) async -> XAITranscriberError? {
+        let transcriber = makeTranscriber(XAITranscriptionConfig(retryDelayNanoseconds: 0), apiKey: apiKey, handler: handler)
         do {
             _ = try await transcriber.transcribe(samples: [0])
-            Issue.record("Expected missingAPIKey")
-        } catch XAITranscriberError.missingAPIKey {
+            return nil
         } catch {
-            Issue.record("Unexpected error: \(error)")
+            return error as? XAITranscriberError
         }
     }
 
-    @Test func httpErrorsMapToTypedFailures() async throws {
-        try await expectStatus(401, throws: XAITranscriberError.rejectedAPIKey)
-        try await expectStatus(403, throws: XAITranscriberError.rejectedAPIKey)
-        try await expectStatus(429, throws: XAITranscriberError.rateLimited)
-        try await expectStatus(500, throws: XAITranscriberError.serverError)
-    }
-
-    @Test func networkErrorMapsToTypedFailure() async throws {
-        let session = makeSession { _ in
-            throw URLError(.notConnectedToInternet)
-        }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
-            endpoint: URL(string: "https://example.test/stt")!,
-            session: session
-        )
-
-        do {
-            _ = try await transcriber.transcribe(samples: [0])
-            Issue.record("Expected network error")
-        } catch XAITranscriberError.network {
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-    }
-
-    @Test func emptyTextFails() async throws {
-        let session = makeSession { _ in
-            response(status: 200, body: #"{"text":"   "}"#)
-        }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
-            endpoint: URL(string: "https://example.test/stt")!,
-            session: session
-        )
-
-        do {
-            _ = try await transcriber.transcribe(samples: [0])
-            Issue.record("Expected emptyTranscript")
-        } catch XAITranscriberError.emptyTranscript {
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-    }
-
-    private func expectStatus(_ status: Int, throws expected: XAITranscriberError) async throws {
-        let session = makeSession { _ in
-            response(status: status, body: #"{"error":"nope"}"#)
-        }
-        let transcriber = XAITranscriber(
-            apiKey: "test-key",
-            config: XAITranscriptionConfig(retryDelayNanoseconds: 0),
-            endpoint: URL(string: "https://example.test/stt")!,
-            session: session
-        )
-
-        do {
-            _ = try await transcriber.transcribe(samples: [0])
-            Issue.record("Expected \(expected)")
-        } catch let error as XAITranscriberError {
-            #expect(String(describing: error) == String(describing: expected))
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-    }
-
-    private func makeSession(
-        handler: (@Sendable (URLRequest) throws -> (HTTPURLResponse, Data))? = nil
-    ) -> URLSession {
+    private func makeTranscriber(
+        _ config: XAITranscriptionConfig,
+        apiKey: String = "test-key",
+        handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
+    ) -> XAITranscriber {
         URLProtocolMock.handler = handler
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [URLProtocolMock.self]
-        return URLSession(configuration: configuration)
+        return XAITranscriber(
+            apiKey: apiKey,
+            config: config,
+            endpoint: URL(string: "https://example.test/stt")!,
+            cleanupEndpoint: URL(string: "https://example.test/chat/completions")!,
+            session: URLSession(configuration: configuration)
+        )
     }
 
     private func response(status: Int, body: String) -> (HTTPURLResponse, Data) {

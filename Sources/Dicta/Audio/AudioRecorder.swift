@@ -93,15 +93,13 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func startOnQueue(preferredUID: String) throws -> String {
-        let selection = MicrophoneSelectionPolicy.current()
-        let uid = selection.repairedSelection(from: preferredUID)
-        guard let deviceID = selection.selectedDeviceID(for: uid) else { throw RecorderError.noInputDevice }
+        guard let device = MicrophoneSelectionPolicy.current().device(for: preferredUID) else { throw RecorderError.noInputDevice }
         do {
-            try startRecording(from: deviceID)
-            return uid
+            try startRecording(from: device.id)
+            return device.uid
         } catch {
-            AppLog.recording.error("opening device=\(deviceID, privacy: .public) failed: \(String(describing: error), privacy: .public)")
-            guard let fallback = MicrophoneDevice.defaultInputDevice(), fallback.id != deviceID else { throw error }
+            AppLog.recording.error("opening device=\(device.id, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            guard let fallback = MicrophoneDevice.defaultInputDevice(), fallback.id != device.id else { throw error }
             try startRecording(from: fallback.id)
             return fallback.uid
         }
@@ -188,6 +186,9 @@ final class AudioRecorder: @unchecked Sendable {
             AppLog.recording.error("Audio conversion failed: \(String(describing: error), privacy: .public)")
         }
     }
+
+    /// A recording whose loudest moment stays below this contains no speech.
+    static let silencePeak: Float = 0.001
 
     static func rms(_ samples: [Float]) -> Float {
         guard !samples.isEmpty else { return 0 }

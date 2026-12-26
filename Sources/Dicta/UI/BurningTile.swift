@@ -14,13 +14,13 @@ struct BurningTile: View {
     private static let glow = Color(light: 0xFF7A1F, dark: 0xFF8A3D)
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
-            let time = reduceMotion ? phase : context.date.timeIntervalSinceReferenceDate + phase
-            // Two sines that never line up, so the glow doesn't visibly repeat.
-            let flicker = 0.75 + 0.15 * sin(time * 2.3) + 0.1 * sin(time * 5.9)
-            shape
-                .pressedFill(Self.fill)
-                .background {
+        // Outside the timelines, so the shaded face isn't redrawn every frame.
+        shape
+            .pressedFill(Self.fill)
+            .background {
+                animated { time in
+                    // Two sines that never line up, so the glow doesn't visibly repeat.
+                    let flicker = 0.75 + 0.15 * sin(time * 2.3) + 0.1 * sin(time * 5.9)
                     ZStack {
                         shape.fill(Self.glow).opacity(0.3)
                         shape.stroke(flames(Self.glow, at: time), lineWidth: 5)
@@ -28,11 +28,19 @@ struct BurningTile: View {
                     .blur(radius: 5)
                     .opacity(flicker)
                 }
-                .overlay {
+            }
+            .overlay {
+                animated { time in
                     shape
                         .strokeBorder(flames(Self.ember, at: time), lineWidth: 2)
                         .blur(radius: 0.6)
                 }
+            }
+    }
+
+    private func animated(@ViewBuilder _ content: @escaping (Double) -> some View) -> some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+            content(reduceMotion ? phase : context.date.timeIntervalSinceReferenceDate + phase)
         }
     }
 

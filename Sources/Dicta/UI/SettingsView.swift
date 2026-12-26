@@ -184,24 +184,7 @@ private struct SettingsContent: View {
 
     private var permissionsSection: some View {
         Section {
-            permissionRow(
-                "Microphone",
-                status: permissions.microphone,
-                request: { Task { await permissions.requestMicrophone() } },
-                open: { permissions.openMicrophoneSettings() }
-            )
-            permissionRow(
-                "Accessibility",
-                status: permissions.accessibility,
-                request: { permissions.requestAccessibility() },
-                open: { permissions.openAccessibilitySettings() }
-            )
-            permissionRow(
-                "Input Monitoring",
-                status: permissions.inputMonitoring,
-                request: { permissions.requestInputMonitoring() },
-                open: { permissions.openInputMonitoringSettings() }
-            )
+            ForEach(Permission.allCases) { permissionRow($0) }
         } header: {
             Text("Permissions")
         } footer: {
@@ -218,7 +201,7 @@ private struct SettingsContent: View {
             set: { cue in
                 state.playStartSound = cue != nil
                 guard let cue else { return }
-                state.recordingCueID = cue.rawValue
+                state.recordingCue = cue
                 SoundPlayer.play(cue)
             }
         )
@@ -234,20 +217,8 @@ private struct SettingsContent: View {
             }
             .padding(.bottom, 6)
         } footer: {
-            switch state.transcriptionProvider {
-            case .localParakeet:
-                Text("Parakeet runs locally after a one-time download. Audio stays on this Mac.")
-                    .foregroundStyle(.secondary)
-            case .localCohere:
-                Text("Cohere Transcribe 2 Nano runs locally after a one-time download. Audio stays on this Mac.")
-                    .foregroundStyle(.secondary)
-            case .xai:
-                Text("xAI sends each completed recording to the xAI Speech to Text API for transcription and formatting.")
-                    .foregroundStyle(.secondary)
-            case .openRouter:
-                Text("OpenRouter sends each completed recording to the selected model's provider.")
-                    .foregroundStyle(.secondary)
-            }
+            Text(state.transcriptionProvider.privacyNote)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -367,18 +338,16 @@ private struct SettingsContent: View {
         .frame(width: 140, height: 8)
     }
 
-    @ViewBuilder private var modelRow: some View {
-        switch state.modelState {
-        case .notDownloaded:
-            LabeledContent("Status") {
+    private var modelRow: some View {
+        LabeledContent("Status") {
+            switch state.modelState {
+            case .notDownloaded:
                 Button {
                     state.downloadModel()
                 } label: {
                     Label("Download Model", systemImage: "arrow.down.circle.fill")
                 }
-            }
-        case let .downloading(progress):
-            LabeledContent("Status") {
+            case let .downloading(progress):
                 HStack(spacing: 10) {
                     // Always show a spinning indicator so the row keeps moving
                     // even while the download fraction sits flat between large
@@ -399,46 +368,32 @@ private struct SettingsContent: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            }
-        case .ready:
-            LabeledContent("Status") {
+            case .ready:
                 Label("Ready", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-            }
-        case let .failed(message):
-            LabeledContent("Status") {
+            case let .failed(message):
                 HStack(spacing: 10) {
                     Label(message, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.yellow)
                         .lineLimit(2)
-                    Button("Retry") {
-                        state.downloadModel()
-                    }
+                    Button("Retry") { state.downloadModel() }
                 }
             }
         }
     }
 
-    @ViewBuilder
-    private func permissionRow(
-        _ title: String,
-        status: PermissionsService.PermissionState,
-        request: @escaping () -> Void,
-        open: @escaping () -> Void
-    ) -> some View {
-        LabeledContent {
+    private func permissionRow(_ permission: Permission) -> some View {
+        LabeledContent(permission.rawValue) {
             HStack(spacing: 8) {
-                if status == .granted {
+                if permissions.states[permission] == .granted {
                     Label("Granted", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                         .labelStyle(.titleAndIcon)
                 } else {
-                    Button("Request", action: request)
-                    Button("Open Settings…", action: open)
+                    Button("Request") { permissions.request(permission) }
+                    Button("Open Settings…") { permissions.openSettings(for: permission) }
                 }
             }
-        } label: {
-            Text(title)
         }
     }
 }
@@ -605,7 +560,6 @@ private struct HotkeyListEditor: View {
             if addingNew {
                 HotkeyRecorderField(
                     spec: nil,
-                    autoStart: true,
                     onCapture: { state.addHotkey($0); addingNew = false },
                     onRemove: { addingNew = false }
                 )
@@ -638,7 +592,7 @@ private struct APIKeySheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            SecureField(provider == .xai ? "xai-..." : "sk-or-...", text: $apiKey)
+            SecureField(provider.apiKeyPlaceholder ?? "", text: $apiKey)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(save)
 

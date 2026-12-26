@@ -94,11 +94,7 @@ final class MicrophoneCapture: @unchecked Sendable {
     }
 
     private static func inputFormat(of deviceID: AudioDeviceID) -> AVAudioFormat? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyStreamFormat,
-            mScope: kAudioObjectPropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
+        var address = AudioObjectPropertyAddress(kAudioDevicePropertyStreamFormat, scope: kAudioObjectPropertyScopeInput)
         var description = AudioStreamBasicDescription()
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &description) == noErr,

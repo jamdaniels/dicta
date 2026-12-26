@@ -1,11 +1,11 @@
 import Foundation
 import FluidAudio
 
-actor FluidAudioTranscriber: Transcriber {
-    private var manager: AsrManager?
+actor FluidAudioTranscriber: LocalTranscriber {
+    /// Kept once it finishes; cleared only when loading fails.
     private var loadTask: Task<AsrManager, Error>?
 
-    func transcribe(samples: [Float]) async throws -> String {
+    func transcribe(samples: [Float]) async throws -> TranscriptionResult {
         let manager = try await loadManager()
         // The model rejects clips shorter than its minimum duration; pad with
         // trailing silence so quick utterances still transcribe.
@@ -16,7 +16,7 @@ actor FluidAudioTranscriber: Transcriber {
         }
         var decoderState = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(padded, decoderState: &decoderState)
-        return result.text
+        return TranscriptionResult(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     func prepare() async {
@@ -32,7 +32,6 @@ actor FluidAudioTranscriber: Transcriber {
     }
 
     private func loadManager(progress: (@Sendable (Double) -> Void)? = nil) async throws -> AsrManager {
-        if let manager { return manager }
         if let loadTask { return try await loadTask.value }
         let task = Task<AsrManager, Error> {
             let models = try await AsrModels.downloadAndLoad(version: .v3) { snapshot in
@@ -45,7 +44,6 @@ actor FluidAudioTranscriber: Transcriber {
         loadTask = task
         do {
             let manager = try await task.value
-            self.manager = manager
             AppLog.model.info("v3 ASR model ready")
             return manager
         } catch {

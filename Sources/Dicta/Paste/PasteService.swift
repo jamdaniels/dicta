@@ -2,20 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-struct PasteDecision: Equatable {
-    enum Action: Equatable {
-        case pasteAndRestore
-        case copyOnlySecureInput
-    }
-
-    let action: Action
-}
-
 struct PastePolicy {
-    func decision(isSecureInputEnabled: Bool) -> PasteDecision {
-        PasteDecision(action: isSecureInputEnabled ? .copyOnlySecureInput : .pasteAndRestore)
-    }
-
     func shouldRestorePasteboard(expectedChangeCount: Int, currentChangeCount: Int) -> Bool {
         expectedChangeCount == currentChangeCount
     }
@@ -45,30 +32,27 @@ final class PasteService {
     private var pendingRestore: (snapshot: PasteboardSnapshot, changeCount: Int)?
 
     func insert(_ text: String) {
-        let decision = policy.decision(isSecureInputEnabled: IsSecureEventInputEnabled())
-        switch decision.action {
-        case .copyOnlySecureInput:
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+        guard !IsSecureEventInputEnabled() else {
+            NSPasteboard.general.setText(text)
             AppNotification.secureInputBlockedInsertion()
             AppLog.paste.info("secure input fallback")
-        case .pasteAndRestore:
-            let snapshot = snapshotOfUserContents()
-            // currentHostOnly keeps the transcript off Universal Clipboard.
-            NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
-            NSPasteboard.general.setString(text, forType: .string)
-            NSPasteboard.general.setData(Data(), forType: Self.transientType)
-            let transcriptChangeCount = NSPasteboard.general.changeCount
-            pendingRestore = (snapshot, transcriptChangeCount)
-            synthesizePaste()
-            Task { [self] in
-                try? await Task.sleep(for: Self.restoreDelay)
-                // Already restored by a user paste, or replaced by a newer dictation.
-                guard pendingRestore?.changeCount == transcriptChangeCount else { return }
-                restorePendingContents()
-            }
-            AppLog.paste.info("paste inserted")
+            return
         }
+        let snapshot = snapshotOfUserContents()
+        // currentHostOnly keeps the transcript off Universal Clipboard.
+        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
+        NSPasteboard.general.setString(text, forType: .string)
+        NSPasteboard.general.setData(Data(), forType: Self.transientType)
+        let transcriptChangeCount = NSPasteboard.general.changeCount
+        pendingRestore = (snapshot, transcriptChangeCount)
+        synthesizePaste()
+        Task { [self] in
+            try? await Task.sleep(for: Self.restoreDelay)
+            // Already restored by a user paste, or replaced by a newer dictation.
+            guard pendingRestore?.changeCount == transcriptChangeCount else { return }
+            restorePendingContents()
+        }
+        AppLog.paste.info("paste inserted")
     }
 
     /// Puts the user's own clipboard back if the transcript is still on it.
@@ -106,6 +90,14 @@ final class PasteService {
         keyUp?.setIntegerValueField(.eventSourceUserData, value: PastePolicy.synthesizedPasteMarker)
         keyDown?.post(tap: .cghidEventTap)
         keyUp?.post(tap: .cghidEventTap)
+    }
+}
+
+extension NSPasteboard {
+    /// Replaces the contents with plain text.
+    func setText(_ text: String) {
+        clearContents()
+        setString(text, forType: .string)
     }
 }
 

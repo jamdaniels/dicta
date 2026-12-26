@@ -2,15 +2,7 @@ import Foundation
 
 enum PCM16Encoder {
     static func encode(samples: [Float]) -> Data {
-        var data = Data()
-        data.reserveCapacity(samples.count * 2)
-        for sample in samples {
-            var encoded = pcm16(sample).littleEndian
-            withUnsafeBytes(of: &encoded) { bytes in
-                data.append(contentsOf: bytes)
-            }
-        }
-        return data
+        samples.map { pcm16($0).littleEndian }.withUnsafeBytes { Data($0) }
     }
 
     private static func pcm16(_ sample: Float) -> Int16 {
@@ -33,10 +25,10 @@ enum WAVEncoder {
 
         var data = Data()
         data.reserveCapacity(44 + pcm.count)
-        data.appendASCII("RIFF")
+        data.appendUTF8("RIFF")
         data.appendLittleEndian(UInt32(36 + pcm.count))
-        data.appendASCII("WAVE")
-        data.appendASCII("fmt ")
+        data.appendUTF8("WAVE")
+        data.appendUTF8("fmt ")
         data.appendLittleEndian(UInt32(16))
         data.appendLittleEndian(UInt16(1))
         data.appendLittleEndian(UInt16(1))
@@ -44,19 +36,19 @@ enum WAVEncoder {
         data.appendLittleEndian(UInt32(byteRate))
         data.appendLittleEndian(blockAlign)
         data.appendLittleEndian(bitsPerSample)
-        data.appendASCII("data")
+        data.appendUTF8("data")
         data.appendLittleEndian(UInt32(pcm.count))
         data.append(pcm)
         return data
     }
 }
 
-private extension Data {
-    mutating func appendASCII(_ value: String) {
+extension Data {
+    mutating func appendUTF8(_ value: String) {
         append(contentsOf: value.utf8)
     }
 
-    mutating func appendLittleEndian<T: FixedWidthInteger>(_ value: T) {
+    fileprivate mutating func appendLittleEndian<T: FixedWidthInteger>(_ value: T) {
         var littleEndian = value.littleEndian
         Swift.withUnsafeBytes(of: &littleEndian) { bytes in
             append(contentsOf: bytes)

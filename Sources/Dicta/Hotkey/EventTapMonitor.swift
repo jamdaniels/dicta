@@ -28,16 +28,11 @@ final class EventTapMonitor {
         }
     }
 
-    private var specs: [HotkeySpec]
+    private var specs: [HotkeySpec] = [.defaultHotkey]
     private var eventTap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
     /// The hotkey currently held down, if any. Only this hotkey's release
     /// fires `onHotkeyUp`, so binding several hotkeys never crosses wires.
     private var activeSpec: HotkeySpec?
-
-    init(specs: [HotkeySpec] = [.defaultHotkey]) {
-        self.specs = HotkeySpec.normalized(specs)
-    }
 
     func update(specs: [HotkeySpec]) {
         releaseActiveHotkey()
@@ -47,10 +42,10 @@ final class EventTapMonitor {
     func start() {
         guard eventTap == nil else { return }
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
-        let callback: CGEventTapCallBack = { proxy, type, event, refcon in
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon else { return Unmanaged.passUnretained(event) }
             let monitor = Unmanaged<EventTapMonitor>.fromOpaque(refcon).takeUnretainedValue()
-            return monitor.handle(proxy: proxy, type: type, event: event)
+            return monitor.handle(type: type, event: event)
         }
         eventTap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -64,26 +59,12 @@ final class EventTapMonitor {
             AppLog.app.error("event tap creation failed; Accessibility or Input Monitoring not granted yet")
             return
         }
-        runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
-        if let runLoopSource {
-            CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
+        let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: eventTap, enable: true)
     }
 
-    func stop() {
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
-        if let eventTap {
-            CGEvent.tapEnable(tap: eventTap, enable: false)
-        }
-        self.eventTap = nil
-        self.runLoopSource = nil
-        activeSpec = nil
-    }
-
-    private func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if (type == .tapDisabledByTimeout || type == .tapDisabledByUserInput), let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: true)
             // The release may have gone by while the tap was off; without this
@@ -93,8 +74,9 @@ final class EventTapMonitor {
             }
             return Unmanaged.passUnretained(event)
         }
+        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         if type == .keyDown, PastePolicy().isUserPaste(
-            keyCode: UInt16(event.getIntegerValueField(.keyboardEventKeycode)),
+            keyCode: keyCode,
             flags: event.flags,
             sourceUserData: event.getIntegerValueField(.eventSourceUserData)
         ) {
@@ -108,7 +90,6 @@ final class EventTapMonitor {
         case .flagsChanged:
             handleFlags(event)
         case .keyDown:
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             if keyCode == HotkeySpec.escapeKeyCode {
                 if onEscape?() == true { return nil }
                 break
@@ -127,7 +108,6 @@ final class EventTapMonitor {
                 return nil
             }
         case .keyUp:
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             // Match the key code alone: modifiers are often released before
             // the key itself, so flags may no longer match the spec here.
             if let activeSpec, keyCode == activeSpec.keyCode {
@@ -165,9 +145,8 @@ final class EventTapMonitor {
         case .fn:
             return event.flags.contains(.maskSecondaryFn)
         case let .modifierKey(code):
-            guard UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == code,
-                  let bit = HotkeySpec.modifierKeyFlagBits[code] else { return nil }
-            return event.flags.rawValue & bit != 0
+            guard UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == code else { return nil }
+            return HotkeySpec.isModifierKeyDown(code, flags: event.flags)
         default:
             return nil
         }

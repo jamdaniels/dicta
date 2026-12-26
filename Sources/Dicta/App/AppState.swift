@@ -57,47 +57,26 @@ final class AppState: ObservableObject {
     // across reboots/replugs, which silently rebinds to the wrong device.
     @AppStorage("selectedMicrophoneUID") var selectedMicrophoneUID: String = ""
     /// The connected microphones, kept current as they come and go.
-    @Published private var microphoneSelection = MicrophoneSelectionPolicy.current()
+    @Published private var microphoneSelection = MicrophoneSelectionPolicy(devices: [], defaultDevice: nil)
     @AppStorage("playStartSound") var playStartSound: Bool = true
-    @AppStorage("recordingCue") var recordingCueID: String = RecordingCue.defaultCue.rawValue
-    @AppStorage("transcriptionProvider") private var transcriptionProviderRaw: String = TranscriptionProvider.localParakeet.rawValue
+    @AppStorage("recordingCue") var recordingCue: RecordingCue = .defaultCue
+    @AppStorage("transcriptionProvider") var transcriptionProvider: TranscriptionProvider = .localParakeet {
+        didSet { refreshSelectedProviderState() }
+    }
     /// ISO-639-1 code; empty means automatic detection.
     @AppStorage("cohereLanguageCode") var cohereLanguageCode: String = "en"
     @AppStorage("xaiLanguageCode") var xaiLanguageCode: String = "en"
     /// Languages offered as one-click buttons, comma-separated ISO-639-1 codes.
     @AppStorage("favoriteLanguageCodes") private var favoriteLanguageCodesRaw: String = "en"
     @AppStorage("xaiFormatText") var xaiFormatText: Bool = true
-    @AppStorage("xaiCleanupLevel") private var xaiCleanupLevelRaw: String = TranscriptionCleanupLevel.none.rawValue
+    @AppStorage("xaiCleanupLevel") var xaiCleanupLevel: TranscriptionCleanupLevel = .none
     @AppStorage("openRouterModel") var openRouterModel: OpenRouterModel = .maiTranscribe
     /// ISO-639-1 code; empty means automatic detection.
     @AppStorage("openRouterLanguageCode") var openRouterLanguageCode: String = "en"
 
-    var recordingCue: RecordingCue {
-        RecordingCue(rawValue: recordingCueID) ?? .defaultCue
-    }
-
-    var transcriptionProvider: TranscriptionProvider {
-        get {
-            TranscriptionProvider(rawValue: transcriptionProviderRaw) ?? .localParakeet
-        }
-        set {
-            transcriptionProviderRaw = newValue.rawValue
-            refreshSelectedProviderState()
-        }
-    }
-
     var favoriteLanguageCodes: [String] {
         get { favoriteLanguageCodesRaw.split(separator: ",").map(String.init) }
         set { favoriteLanguageCodesRaw = newValue.joined(separator: ",") }
-    }
-
-    var xaiCleanupLevel: TranscriptionCleanupLevel {
-        get {
-            TranscriptionCleanupLevel(rawValue: xaiCleanupLevelRaw) ?? .none
-        }
-        set {
-            xaiCleanupLevelRaw = newValue.rawValue
-        }
     }
 
     /// Set by DictaApp so non-view code can open the main window.
@@ -109,7 +88,7 @@ final class AppState: ObservableObject {
     let historyStore: HistoryStore
     let recordingPlayer = RecordingPlayer()
     /// The default local model, and the fallback when a cloud provider fails.
-    private let parakeetTranscriber: any Transcriber
+    private let parakeetTranscriber = FluidAudioTranscriber()
     private let cohereTranscriber = CohereTranscriber()
     let eventTap = EventTapMonitor()
     let pillWindow = RecordingPillWindow()
@@ -118,7 +97,6 @@ final class AppState: ObservableObject {
     private var modelDownloadTasks: [TranscriptionProvider: Task<Void, Never>] = [:]
     private var micTestTask: Task<Void, Never>?
     private var tapTimer: Timer?
-    private var pruneTimer: Timer?
     /// Identifies the current dictation. Recorder callbacks arrive later, so
     /// they compare against this to ignore a dictation that already ended.
     private var recordingSession = 0
@@ -126,23 +104,21 @@ final class AppState: ObservableObject {
     /// The displays when the main window was last opened.
     private var screenFrames = NSScreen.screens.map(\.frame)
 
-    init(localTranscriber: any Transcriber = FluidAudioTranscriber()) {
-        parakeetTranscriber = localTranscriber
+    init() {
         historyStore = HistoryStore.openWithRecovery()
         do {
             try historyStore.prune()
-            try historyStore.loadRecent()
         } catch {
             AppLog.history.error("history prune/load failed: \(String(describing: error), privacy: .public)")
         }
-        refreshMicrophoneSelection()
         MicrophoneDevice.onDevicesChanged { [weak self] in
             self?.microphoneSelection = .current()
         }
+        refreshMicrophoneSelection()
         migrateLegacyHotkeyIfNeeded()
         configureHotkey()
         configureRecorder()
-        configureTimers()
+        schedulePruning()
         AppNotification.requestAuthorization()
     }
 
@@ -204,21 +180,18 @@ final class AppState: ObservableObject {
     }
 
     func startServices() {
-        refreshMicrophoneSelection()
         pillWindow.prepare()
         eventTap.start()
         // The tap can't be created until both permissions are granted, so try
         // again when a refresh finds them. start() does nothing if it's running.
-        permissionsObserver = permissions.$accessibility
-            .combineLatest(permissions.$inputMonitoring)
-            .sink { [weak self] accessibility, inputMonitoring in
-                guard accessibility == .granted, inputMonitoring == .granted else { return }
-                MainActor.assumeIsolated { self?.eventTap.start() }
-            }
+        permissionsObserver = permissions.$states.sink { [weak self] states in
+            guard states[.accessibility] == .granted, states[.inputMonitoring] == .granted else { return }
+            MainActor.assumeIsolated { self?.eventTap.start() }
+        }
         refreshSelectedProviderState()
     }
 
-    private func localTranscriber(for provider: TranscriptionProvider) -> any Transcriber {
+    private func localTranscriber(for provider: TranscriptionProvider) -> any LocalTranscriber {
         provider == .localCohere ? cohereTranscriber : parakeetTranscriber
     }
 
@@ -242,13 +215,8 @@ final class AppState: ObservableObject {
 
     /// Downloads (or finishes loading) the ASR model, reporting progress via
     /// `modelState`. Safe to call repeatedly; concurrent calls share one task.
-    @discardableResult
-    func downloadModel() -> Task<Void, Never> {
-        guard transcriptionProvider.isLocal else {
-            refreshSelectedProviderState()
-            return Task {}
-        }
-        return startLocalModelDownload(transcriptionProvider)
+    func downloadModel() {
+        startLocalModelDownload(transcriptionProvider)
     }
 
     @discardableResult
@@ -296,8 +264,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    func stopServices() {
-        eventTap.stop()
+    func openMainWindow(at section: MainSection) {
+        selectedSection = section
+        openMainWindow()
     }
 
     func openMainWindow() {
@@ -335,7 +304,7 @@ final class AppState: ObservableObject {
     /// The microphone the next dictation uses: the selected one, or the default
     /// while that is disconnected.
     var activeMicrophoneUID: String {
-        get { microphoneSelection.repairedSelection(from: selectedMicrophoneUID) }
+        get { microphoneSelection.device(for: selectedMicrophoneUID)?.uid ?? "" }
         set { selectedMicrophoneUID = newValue }
     }
 
@@ -375,26 +344,28 @@ final class AppState: ObservableObject {
     private func configureRecorder() {
         // A replaced recorder can still report late; ignore it.
         recorder.onAutoStop = { [weak self, weak recorder] in
-            guard let self, self.recorder === recorder, self.isRecording else { return }
-            // The engine still thinks the hotkey session is active; reset
-            // it so the next press starts a new dictation.
-            self.hotkeyEngine.reset()
-            self.pillWindow.showNotice("Maximum length reached", systemImage: "timer")
-            self.stopAndTranscribe()
-            // The user may be talking without watching the screen.
-            NSSound.beep()
+            guard let self, self.recorder === recorder else { return }
+            self.recordingDidEndEarly(notice: "Maximum length reached", systemImage: "timer")
         }
         recorder.onInterrupted = { [weak self, weak recorder] in
-            guard let self, self.recorder === recorder, self.isRecording else { return }
-            self.hotkeyEngine.reset()
-            self.pillWindow.showNotice("Microphone stopped", systemImage: "mic.slash")
-            self.stopAndTranscribe()
-            NSSound.beep()
+            guard let self, self.recorder === recorder else { return }
+            self.recordingDidEndEarly(notice: "Microphone stopped", systemImage: "mic.slash")
         }
     }
 
-    private func configureTimers() {
-        pruneTimer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
+    private func recordingDidEndEarly(notice: String, systemImage: String) {
+        guard isRecording else { return }
+        // The engine still thinks the hotkey session is active; reset
+        // it so the next press starts a new dictation.
+        hotkeyEngine.reset()
+        pillWindow.showNotice(notice, systemImage: systemImage)
+        stopAndTranscribe()
+        // The user may be talking without watching the screen.
+        NSSound.beep()
+    }
+
+    private func schedulePruning() {
+        Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
             Task { @MainActor in try? self?.historyStore.prune() }
         }
     }
@@ -485,7 +456,7 @@ final class AppState: ObservableObject {
             guard !Task.isCancelled else { return }
             let peak = AudioRecorder.peakMagnitude(samples)
             AppLog.recording.notice("mic test samples=\(samples.count, privacy: .public) peak=\(peak, privacy: .public)")
-            self.micTestState = peak >= 0.001 ? .passed : .failed("No audio detected from this input")
+            self.micTestState = peak >= AudioRecorder.silencePeak ? .passed : .failed("No audio detected from this input")
             self.micTestTask = nil
         }
     }
@@ -601,12 +572,11 @@ final class AppState: ObservableObject {
             }
             return
         }
-        // A dictation whose loudest moment is this quiet contains no speech;
-        // tell the user the microphone is dead instead of silently inserting
+        // Tell the user the microphone is dead instead of silently inserting
         // nothing.
         let peak = AudioRecorder.peakMagnitude(samples)
         AppLog.recording.notice("recording stats samples=\(samples.count, privacy: .public) peak=\(peak, privacy: .public)")
-        guard peak >= 0.001 else {
+        guard peak >= AudioRecorder.silencePeak else {
             fail(withMessage: Self.noAudioMessage)
             return
         }
@@ -623,18 +593,16 @@ final class AppState: ObservableObject {
                 AppLog.transcription.info("transcription succeeded")
                 if !result.text.isEmpty {
                     let audioFileName = await saveRecording(samples)
-                    _ = try? historyStore.insert(
+                    try? historyStore.insert(
                         text: result.text,
-                        rawText: result.rawText?.isEmpty == false ? result.rawText : nil,
+                        rawText: result.rawText,
                         durationSec: duration,
                         audioFileName: audioFileName
                     )
                 }
             } catch {
-                await MainActor.run {
-                    fail(with: error)
-                    AppLog.transcription.error("transcription failed: \(String(describing: error), privacy: .public)")
-                }
+                fail(withMessage: Self.friendlyMessage(for: error))
+                AppLog.transcription.error("transcription failed: \(String(describing: error), privacy: .public)")
             }
         }
     }
@@ -654,51 +622,73 @@ final class AppState: ObservableObject {
 
     /// The selected provider and model, for logs.
     private var transcriptionSourceName: String {
-        switch transcriptionProvider {
-        case .localParakeet, .localCohere, .xai:
-            return transcriptionProvider.rawValue
-        case .openRouter:
-            return openRouterModel.rawValue
-        }
+        transcriptionProvider == .openRouter ? openRouterModel.rawValue : transcriptionProvider.rawValue
     }
 
     private func transcribeWithSelectedProvider(samples: [Float]) async throws -> TranscriptionResult {
-        let provider = transcriptionProvider
-        switch provider {
-        case .localParakeet, .localCohere:
-            return try await transcribeWithLocalModel(provider, samples: samples)
-        case .xai, .openRouter:
-            do {
-                return try await currentTranscriber()
-                    .transcribeResult(samples: samples)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            } catch {
-                let cloudError = error as? any CloudTranscriberError
-                let isDownloaded = await parakeetTranscriber.isModelDownloaded()
-                switch TranscriptionFallbackPolicy().decision(
-                    isAuthFailure: cloudError?.isAuthFailure ?? false,
-                    isLocalModelDownloaded: isDownloaded
-                ) {
-                case let .fallbackToLocal(surfaceKeyIssue):
-                    AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
-                    if surfaceKeyIssue, let cloudError {
-                        AppNotification.cloudKeyFailedFellBackToLocal(reason: cloudError.userMessage)
-                    }
-                    return try await parakeetTranscriber.transcribeResult(samples: samples)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                case .fail:
-                    AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
-                    throw error
-                }
+        switch transcriptionProvider {
+        case .localParakeet:
+            return try await transcribeLocally(.localParakeet, samples: samples)
+        case .localCohere:
+            await cohereTranscriber.setLanguage(code: cohereLanguageCode)
+            return try await transcribeLocally(.localCohere, samples: samples)
+        case .xai:
+            return try await transcribeInCloud(.xai, samples: samples) {
+                XAITranscriber(
+                    apiKey: try APIKeyStore.xai.load() ?? "",
+                    config: XAITranscriptionConfig(
+                        languageCode: xaiLanguageCode,
+                        formatText: xaiFormatText,
+                        cleanupLevel: xaiCleanupLevel
+                    )
+                )
+            }
+        case .openRouter:
+            return try await transcribeInCloud(.openRouter, samples: samples) {
+                OpenRouterTranscriber(
+                    apiKey: try APIKeyStore.openRouter.load() ?? "",
+                    config: OpenRouterTranscriptionConfig(
+                        model: openRouterModel,
+                        languageCode: openRouterLanguageCode.isEmpty ? nil : openRouterLanguageCode
+                    )
+                )
             }
         }
     }
 
-    private func transcribeWithLocalModel(
+    /// Falls back to Parakeet when the cloud fails, including when `makeTranscriber`
+    /// can't read the API key.
+    private func transcribeInCloud(
+        _ provider: TranscriptionProvider,
+        samples: [Float],
+        makeTranscriber: () throws -> any Transcriber
+    ) async throws -> TranscriptionResult {
+        do {
+            return try await makeTranscriber().transcribe(samples: samples)
+        } catch {
+            let cloudError = error as? any CloudTranscriberError
+            let isDownloaded = await parakeetTranscriber.isModelDownloaded()
+            switch TranscriptionFallbackPolicy().decision(
+                isAuthFailure: cloudError?.isAuthFailure ?? false,
+                isLocalModelDownloaded: isDownloaded
+            ) {
+            case let .fallbackToLocal(surfaceKeyIssue):
+                AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
+                if surfaceKeyIssue, let cloudError {
+                    AppNotification.cloudKeyFailedFellBackToLocal(reason: cloudError.userMessage)
+                }
+                return try await parakeetTranscriber.transcribe(samples: samples)
+            case .fail:
+                AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
+                throw error
+            }
+        }
+    }
+
+    private func transcribeLocally(
         _ provider: TranscriptionProvider,
         samples: [Float]
     ) async throws -> TranscriptionResult {
-        if provider == .localCohere { await cohereTranscriber.setLanguage(code: cohereLanguageCode) }
         let transcriber = localTranscriber(for: provider)
         let isModelDownloaded = await transcriber.isModelDownloaded()
         if modelState != .ready || !isModelDownloaded {
@@ -706,12 +696,7 @@ final class AppState: ObservableObject {
             // shows progress instead of the app silently stalling.
             await startLocalModelDownload(provider).value
         }
-        return try await transcriber.transcribeResult(samples: samples)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func fail(with error: Error) {
-        fail(withMessage: Self.friendlyMessage(for: error))
+        return try await transcriber.transcribe(samples: samples)
     }
 
     private func fail(withMessage message: String) {
@@ -740,36 +725,6 @@ final class AppState: ObservableObject {
         } else {
             refreshAPIKeyStatus(for: provider)
             modelState = apiKeyStatus[provider]?.isSaved == true ? .ready : .notDownloaded
-        }
-    }
-
-    private func currentTranscriber() throws -> any Transcriber {
-        switch transcriptionProvider {
-        case .localParakeet, .localCohere:
-            return localTranscriber(for: transcriptionProvider)
-        case .xai:
-            guard let apiKey = try APIKeyStore.xai.load(), !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw XAITranscriberError.missingAPIKey
-            }
-            return XAITranscriber(
-                apiKey: apiKey,
-                config: XAITranscriptionConfig(
-                    languageCode: xaiLanguageCode,
-                    formatText: xaiFormatText,
-                    cleanupLevel: xaiCleanupLevel
-                )
-            )
-        case .openRouter:
-            guard let apiKey = try APIKeyStore.openRouter.load() else {
-                throw OpenRouterTranscriberError.missingAPIKey
-            }
-            return OpenRouterTranscriber(
-                apiKey: apiKey,
-                config: OpenRouterTranscriptionConfig(
-                    model: openRouterModel,
-                    languageCode: openRouterLanguageCode.isEmpty ? nil : openRouterLanguageCode
-                )
-            )
         }
     }
 

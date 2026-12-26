@@ -8,8 +8,8 @@ import Testing
         let external = microphone(id: 2, uid: "external", name: "Shure MV7")
         let policy = MicrophoneSelectionPolicy(devices: [builtIn, external], defaultDevice: builtIn)
 
-        #expect(policy.repairedSelection(from: "") == "built-in")
-        #expect(policy.selectedDeviceID(for: "") == 1)
+        #expect(policy.device(for: "")?.uid == "built-in")
+        #expect(policy.device(for: "")?.id == 1)
     }
 
     @Test func validSelectionRemainsSelected() {
@@ -17,24 +17,22 @@ import Testing
         let external = microphone(id: 2, uid: "external", name: "Shure MV7")
         let policy = MicrophoneSelectionPolicy(devices: [builtIn, external], defaultDevice: builtIn)
 
-        #expect(policy.repairedSelection(from: "external") == "external")
-        #expect(policy.selectedDeviceID(for: "external") == 2)
+        #expect(policy.device(for: "external")?.uid == "external")
+        #expect(policy.device(for: "external")?.id == 2)
     }
 
     @Test func missingSelectionFallsBackToDefaultDevice() {
         let builtIn = microphone(id: 1, uid: "built-in", name: "MacBook Pro Microphone")
         let policy = MicrophoneSelectionPolicy(devices: [builtIn], defaultDevice: builtIn)
 
-        #expect(policy.repairedSelection(from: "unplugged") == "built-in")
-        #expect(policy.selectedDeviceID(for: "unplugged") == 1)
+        #expect(policy.device(for: "unplugged")?.uid == "built-in")
+        #expect(policy.device(for: "unplugged")?.id == 1)
     }
 
     @Test func noDefaultOrAvailableDeviceLeavesSelectionEmpty() {
         let policy = MicrophoneSelectionPolicy(devices: [], defaultDevice: nil)
 
-        #expect(policy.repairedSelection(from: "") == "")
-        #expect(policy.selectedDeviceID(for: "") == nil)
-        #expect(!policy.canRecord)
+        #expect(policy.device(for: "") == nil)
     }
 
     @Test func coreAudioDefaultDeviceAggregateIsHiddenFromUserFacingList() {

@@ -4,25 +4,14 @@ import Testing
 
 @Suite struct HotkeySpecTests {
     @Test func escapeCannotBeAssigned() {
-        do {
-            _ = try HotkeySpec(singleKey: HotkeySpec.escapeKeyCode)
-            Issue.record("Escape should not be assignable")
-        } catch {
-            #expect(error as? HotkeySpecError == .escapeNotAssignable)
-        }
-
-        do {
-            _ = try HotkeySpec(modifiers: [.command], keyCode: HotkeySpec.escapeKeyCode)
-            Issue.record("Escape should not be assignable with modifiers")
-        } catch {
-            #expect(error as? HotkeySpecError == .escapeNotAssignable)
-        }
+        #expect(HotkeySpec(modifiers: [], keyCode: HotkeySpec.escapeKeyCode) == nil)
+        #expect(HotkeySpec(modifiers: [.command], keyCode: HotkeySpec.escapeKeyCode) == nil)
     }
 
     @Test func codableRoundTripForFnAndCombo() throws {
         let values: [HotkeySpec] = [
             .fn,
-            try HotkeySpec(modifiers: [.command, .shift], keyCode: 49)
+            .modifiedKey(modifiers: [.command, .shift], keyCode: 49)
         ]
 
         for value in values {

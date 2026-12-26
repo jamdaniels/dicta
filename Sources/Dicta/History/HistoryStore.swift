@@ -1,4 +1,4 @@
-import AppKit
+import Combine
 import Foundation
 import GRDB
 
@@ -26,6 +26,12 @@ final class HistoryStore: ObservableObject {
         }
         var typingTime: TimeInterval { Double(totalWords) / Self.typingWordsPerMinute * 60 }
         var timeSaved: TimeInterval { max(0, typingTime - speakingTime) }
+    }
+
+    private struct StatsEntry: Decodable, FetchableRecord {
+        let createdAt: Date
+        let wordCount: Int
+        let durationSec: Double
     }
 
     /// Older transcripts are pruned, so this is also all the overview can show.
@@ -113,27 +119,23 @@ final class HistoryStore: ObservableObject {
         return migrator
     }
 
-    @discardableResult
     func insert(
         text: String,
         rawText: String? = nil,
         durationSec: Double,
         audioFileName: String? = nil,
         createdAt: Date = Date()
-    ) throws -> Transcript {
-        let inserted = try dbQueue.write { db -> Transcript in
-            let transcript = Transcript(
+    ) throws {
+        try dbQueue.write { db in
+            try Transcript(
                 createdAt: createdAt,
                 text: text,
                 rawText: rawText,
                 durationSec: durationSec,
                 audioFileName: audioFileName
-            )
-            try transcript.insert(db)
-            return transcript
+            ).insert(db)
         }
         try loadRecent()
-        return inserted
     }
 
     func fetchRecent(limit: Int = 100) throws -> [Transcript] {
@@ -213,7 +215,14 @@ final class HistoryStore: ObservableObject {
 
     func overviewStats(now: Date = Date(), calendar: Calendar = .current) throws -> OverviewStats {
         let today = calendar.startOfDay(for: now)
-        let byDay = Dictionary(grouping: try dbQueue.read { try Transcript.fetchAll($0) }) {
+        // Only the columns needed here, so long texts aren't loaded.
+        let entries = try dbQueue.read { db in
+            try Transcript
+                .select(Column("createdAt"), Column("wordCount"), Column("durationSec"))
+                .asRequest(of: StatsEntry.self)
+                .fetchAll(db)
+        }
+        let byDay = Dictionary(grouping: entries) {
             calendar.startOfDay(for: $0.createdAt)
         }
         var stats = OverviewStats(todayTranscriptions: byDay[today]?.count ?? 0)
@@ -224,14 +233,5 @@ final class HistoryStore: ObservableObject {
             stats.speakingTime += transcripts.reduce(0) { $0 + $1.durationSec }
         }
         return stats
-    }
-
-    func copy(_ transcript: Transcript) {
-        copy(text: transcript.text)
-    }
-
-    func copy(text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 }

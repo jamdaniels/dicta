@@ -2,7 +2,7 @@ import Foundation
 import FluidAudio
 
 /// Runs Cohere Transcribe 2 Nano on the Neural Engine through FluidAudio.
-actor CohereTranscriber: Transcriber {
+actor CohereTranscriber: LocalTranscriber {
     /// Languages the model supports, by ISO-639-1 code.
     static let languages = CohereAsrConfig.Language.allCases.map { (code: $0.rawValue, name: $0.englishName) }
 
@@ -19,7 +19,7 @@ actor CohereTranscriber: Transcriber {
 
     private let pipeline = CoherePipeline()
     private var language: CohereAsrConfig.Language?
-    private var models: CoherePipeline.LoadedModels?
+    /// Kept once it finishes; cleared only when loading fails.
     private var loadTask: Task<CoherePipeline.LoadedModels, Error>?
 
     /// Unknown or empty codes mean automatic detection.
@@ -27,7 +27,7 @@ actor CohereTranscriber: Transcriber {
         language = CohereAsrConfig.Language(rawValue: code)
     }
 
-    func transcribe(samples: [Float]) async throws -> String {
+    func transcribe(samples: [Float]) async throws -> TranscriptionResult {
         let language = language
         let models = try await loadModels()
         let result = try await pipeline.transcribeLong(
@@ -45,7 +45,7 @@ actor CohereTranscriber: Transcriber {
         if result.cappedWindows > 0 {
             AppLog.model.error("Cohere output was cut off in \(result.cappedWindows, privacy: .public) window(s)")
         }
-        return result.text
+        return TranscriptionResult(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     func prepare() async {
@@ -72,7 +72,6 @@ actor CohereTranscriber: Transcriber {
     private func loadModels(
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> CoherePipeline.LoadedModels {
-        if let models { return models }
         if let loadTask { return try await loadTask.value }
         let task = Task<CoherePipeline.LoadedModels, Error> {
             try await ModelHub.loadWithRecovery(
@@ -95,7 +94,6 @@ actor CohereTranscriber: Transcriber {
         loadTask = task
         do {
             let models = try await task.value
-            self.models = models
             AppLog.model.info("Cohere ASR model ready")
             return models
         } catch {

@@ -7,18 +7,11 @@ struct APIKeyStore: Sendable {
         case invalidStoredData
     }
 
-    static let xai = APIKeyStore(
-        service: "com.jamdaniels.dicta.xai",
-        account: "apiKey"
-    )
-
-    static let openRouter = APIKeyStore(
-        service: "com.jamdaniels.dicta.openrouter",
-        account: "apiKey"
-    )
+    static let xai = APIKeyStore(service: "com.jamdaniels.dicta.xai")
+    static let openRouter = APIKeyStore(service: "com.jamdaniels.dicta.openrouter")
 
     let service: String
-    let account: String
+    private let account = "apiKey"
 
     func load() throws -> String? {
         var query = baseQuery

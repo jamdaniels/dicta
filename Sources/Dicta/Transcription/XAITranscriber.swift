@@ -19,72 +19,7 @@ enum XAITranscriberError: Error {
     case emptyTranscript
 }
 
-struct MultipartField: Equatable {
-    let name: String
-    let value: String
-}
-
-struct MultipartFile {
-    let fieldName: String
-    let fileName: String
-    let mimeType: String
-    let data: Data
-}
-
-struct MultipartBody {
-    let boundary: String
-    let data: Data
-}
-
-enum MultipartFormData {
-    static func build(
-        fields: [MultipartField],
-        file: MultipartFile,
-        boundary: String = "Dicta-\(UUID().uuidString)"
-    ) -> MultipartBody {
-        var data = Data()
-        for field in fields {
-            data.appendUTF8("--\(boundary)\r\n")
-            data.appendUTF8("Content-Disposition: form-data; name=\"\(field.name)\"\r\n\r\n")
-            data.appendUTF8("\(field.value)\r\n")
-        }
-        data.appendUTF8("--\(boundary)\r\n")
-        data.appendUTF8("Content-Disposition: form-data; name=\"\(file.fieldName)\"; filename=\"\(file.fileName)\"\r\n")
-        data.appendUTF8("Content-Type: \(file.mimeType)\r\n\r\n")
-        data.append(file.data)
-        data.appendUTF8("\r\n--\(boundary)--\r\n")
-        return MultipartBody(boundary: boundary, data: data)
-    }
-
-    /// An authenticated POST that uploads `samples` as a WAV file.
-    static func wavUploadRequest(
-        endpoint: URL,
-        apiKey: String,
-        fields: [MultipartField],
-        samples: [Float]
-    ) -> URLRequest {
-        let file = MultipartFile(
-            fieldName: "file",
-            fileName: "dicta.wav",
-            mimeType: "audio/wav",
-            data: WAVEncoder.encodeMonoPCM16(samples: samples)
-        )
-        let multipart = build(fields: fields, file: file)
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("multipart/form-data; boundary=\(multipart.boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = multipart.data
-        return request
-    }
-}
-
 struct XAITranscriber: Transcriber, @unchecked Sendable {
-    private struct Response: Decodable {
-        let text: String
-    }
-
     private let apiKey: String
     private let config: XAITranscriptionConfig
     private let endpoint: URL
@@ -105,11 +40,7 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
         self.session = session
     }
 
-    func transcribe(samples: [Float]) async throws -> String {
-        try await transcribeResult(samples: samples).text
-    }
-
-    func transcribeResult(samples: [Float]) async throws -> TranscriptionResult {
+    func transcribe(samples: [Float]) async throws -> TranscriptionResult {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty else {
             throw XAITranscriberError.missingAPIKey
@@ -122,58 +53,14 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
             samples: samples
         )
 
-        for attempt in 0...config.maxRetryCount {
-            do {
-                return try await performTranscriptionRequest(request)
-            } catch let error as XAITranscriberError where error.isRetryable && attempt < config.maxRetryCount {
-                AppLog.transcription.error("xAI transcription attempt \(attempt + 1, privacy: .public) failed: \(String(describing: error), privacy: .public)")
-                if config.retryDelayNanoseconds > 0 {
-                    try await Task.sleep(nanoseconds: config.retryDelayNanoseconds)
-                }
-            }
-        }
-
-        throw XAITranscriberError.invalidResponse
-    }
-
-    private func performTranscriptionRequest(_ request: URLRequest) async throws -> TranscriptionResult {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw XAITranscriberError.network(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw XAITranscriberError.invalidResponse
-        }
-
-        switch http.statusCode {
-        case 200..<300:
-            let text: String
-            do {
-                text = try JSONDecoder().decode(Response.self, from: data)
-                    .text
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-            } catch {
-                throw XAITranscriberError.invalidResponse
-            }
-            guard !text.isEmpty else {
-                throw XAITranscriberError.emptyTranscript
-            }
-            return await cleanedResultOrOriginal(text)
-        case 400:
-            throw XAITranscriberError.badRequest
-        case 401, 403:
-            throw XAITranscriberError.rejectedAPIKey
-        case 429:
-            throw XAITranscriberError.rateLimited
-        case 500...599:
-            throw XAITranscriberError.serverError
-        default:
-            throw XAITranscriberError.invalidResponse
-        }
+        let text = try await CloudTranscription.text(
+            for: request,
+            session: session,
+            maxRetryCount: config.maxRetryCount,
+            retryDelayNanoseconds: config.retryDelayNanoseconds,
+            failure: XAITranscriberError.self
+        )
+        return await cleanedResultOrOriginal(text)
     }
 
     static func makeRequest(
@@ -183,11 +70,11 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
         samples: [Float]
     ) -> URLRequest {
         let fields = [
-            MultipartField(name: "format", value: config.formatText ? "true" : "false"),
-            MultipartField(name: "language", value: config.languageCode),
-            MultipartField(name: "filler_words", value: "false")
+            (name: "format", value: config.formatText ? "true" : "false"),
+            (name: "language", value: config.languageCode),
+            (name: "filler_words", value: "false")
         ]
-        return MultipartFormData.wavUploadRequest(endpoint: endpoint, apiKey: apiKey, fields: fields, samples: samples)
+        return CloudTranscription.uploadRequest(endpoint: endpoint, apiKey: apiKey, fields: fields, samples: samples)
     }
 
     private func cleanedResultOrOriginal(_ text: String) async -> TranscriptionResult {
@@ -212,6 +99,21 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
 }
 
 extension XAITranscriberError: CloudTranscriberError {
+    init(httpStatus: Int) {
+        switch httpStatus {
+        case 400:
+            self = .badRequest
+        case 401, 403:
+            self = .rejectedAPIKey
+        case 429:
+            self = .rateLimited
+        case 500...599:
+            self = .serverError
+        default:
+            self = .invalidResponse
+        }
+    }
+
     var userMessage: String {
         switch self {
         case .missingAPIKey:
@@ -241,9 +143,7 @@ extension XAITranscriberError: CloudTranscriberError {
             return false
         }
     }
-}
 
-private extension XAITranscriberError {
     var isRetryable: Bool {
         switch self {
         case .network, .rateLimited, .serverError, .invalidResponse:
@@ -251,11 +151,5 @@ private extension XAITranscriberError {
         case .missingAPIKey, .rejectedAPIKey, .badRequest, .emptyTranscript:
             return false
         }
-    }
-}
-
-private extension Data {
-    mutating func appendUTF8(_ value: String) {
-        append(contentsOf: value.utf8)
     }
 }

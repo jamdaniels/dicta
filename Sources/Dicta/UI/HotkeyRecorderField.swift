@@ -11,14 +11,13 @@ struct HotkeyRecorderField: View {
     let spec: HotkeySpec?
     /// Whether the remove (✕) affordance is offered.
     var canRemove = false
-    /// Begin capturing as soon as the field appears (used by the "+" slot).
-    var autoStart = false
     let onCapture: (HotkeySpec) -> Void
     var onRemove: () -> Void = {}
 
-    @State private var isRecording = false
     @State private var monitor: Any?
     @State private var pendingModifierKeyCode: UInt16?
+
+    private var isRecording: Bool { monitor != nil }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -38,7 +37,7 @@ struct HotkeyRecorderField: View {
                 .accessibilityLabel("Remove shortcut \(spec?.displayName ?? "")")
             }
         }
-        .onAppear { if autoStart { startRecording() } }
+        .onAppear { if spec == nil { startRecording() } }
         .onDisappear { stopRecording() }
     }
 
@@ -76,7 +75,6 @@ struct HotkeyRecorderField: View {
     private func startRecording() {
         // Don't start a second capture while another field is already recording.
         guard monitor == nil, !state.isCapturingHotkey else { return }
-        isRecording = true
         state.isCapturingHotkey = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             handle(event) ? nil : event
@@ -84,27 +82,23 @@ struct HotkeyRecorderField: View {
     }
 
     private func stopRecording() {
-        // Only the field that owns the local monitor may end global capture.
-        // Other fields also receive onDisappear and must not unsuspend the tap.
-        guard let monitor else { return }
-        NSEvent.removeMonitor(monitor)
-        self.monitor = nil
-        let wasRecording = isRecording
-        isRecording = false
-        pendingModifierKeyCode = nil
-        state.isCapturingHotkey = false
         // A new slot that never captured anything should disappear on cancel.
-        if wasRecording, spec == nil { onRemove() }
+        if endCapture(), spec == nil { onRemove() }
     }
 
     private func commit(_ newSpec: HotkeySpec) {
-        guard let monitor else { return }
+        if endCapture() { onCapture(newSpec) }
+    }
+
+    /// Only the field that owns the local monitor may end global capture.
+    /// Other fields also receive onDisappear and must not unsuspend the tap.
+    private func endCapture() -> Bool {
+        guard let monitor else { return false }
         NSEvent.removeMonitor(monitor)
         self.monitor = nil
-        isRecording = false
         pendingModifierKeyCode = nil
         state.isCapturingHotkey = false
-        onCapture(newSpec)
+        return true
     }
 
     /// Returns true when the event was consumed by the recorder.
@@ -116,12 +110,7 @@ struct HotkeyRecorderField: View {
                 stopRecording()
                 return true
             }
-            var modifiers: HotkeySpec.ModifierSet = []
-            if event.modifierFlags.contains(.command) { modifiers.insert(.command) }
-            if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
-            if event.modifierFlags.contains(.control) { modifiers.insert(.control) }
-            if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
-            if let newSpec = try? HotkeySpec(modifiers: modifiers, keyCode: event.keyCode) {
+            if let newSpec = HotkeySpec(modifiers: .init(event.cgFlags), keyCode: event.keyCode) {
                 commit(newSpec)
             }
             return true
@@ -150,7 +139,11 @@ struct HotkeyRecorderField: View {
         if event.keyCode == HotkeySpec.fnKeyCode {
             return event.modifierFlags.contains(.function)
         }
-        guard let bit = HotkeySpec.modifierKeyFlagBits[event.keyCode] else { return false }
-        return UInt64(event.modifierFlags.rawValue) & bit != 0
+        return HotkeySpec.isModifierKeyDown(event.keyCode, flags: event.cgFlags) ?? false
     }
+}
+
+private extension NSEvent {
+    /// Both flag types use the same bits.
+    var cgFlags: CGEventFlags { CGEventFlags(rawValue: UInt64(modifierFlags.rawValue)) }
 }

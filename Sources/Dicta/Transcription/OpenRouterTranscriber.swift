@@ -22,10 +22,6 @@ enum OpenRouterTranscriberError: Error {
 }
 
 struct OpenRouterTranscriber: Transcriber {
-    private struct Response: Decodable {
-        let text: String
-    }
-
     private let apiKey: String
     private let config: OpenRouterTranscriptionConfig
     private let endpoint: URL
@@ -43,7 +39,7 @@ struct OpenRouterTranscriber: Transcriber {
         self.session = session
     }
 
-    func transcribe(samples: [Float]) async throws -> String {
+    func transcribe(samples: [Float]) async throws -> TranscriptionResult {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedKey.isEmpty else {
             throw OpenRouterTranscriberError.missingAPIKey
@@ -56,42 +52,14 @@ struct OpenRouterTranscriber: Transcriber {
             samples: samples
         )
 
-        var attempt = 0
-        while true {
-            do {
-                return try await perform(request)
-            } catch let error as OpenRouterTranscriberError where error.isRetryable && attempt < config.maxRetryCount {
-                attempt += 1
-                AppLog.transcription.error("OpenRouter transcription attempt \(attempt, privacy: .public) failed: \(String(describing: error), privacy: .public)")
-                try await Task.sleep(nanoseconds: config.retryDelayNanoseconds)
-            }
-        }
-    }
-
-    private func perform(_ request: URLRequest) async throws -> String {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw OpenRouterTranscriberError.network(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw OpenRouterTranscriberError.invalidResponse
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            AppLog.transcription.error("OpenRouter returned HTTP \(http.statusCode, privacy: .public)")
-            throw OpenRouterTranscriberError(httpStatus: http.statusCode)
-        }
-        guard let decoded = try? JSONDecoder().decode(Response.self, from: data) else {
-            throw OpenRouterTranscriberError.invalidResponse
-        }
-        let text = decoded.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
-            throw OpenRouterTranscriberError.emptyTranscript
-        }
-        return text
+        let text = try await CloudTranscription.text(
+            for: request,
+            session: session,
+            maxRetryCount: config.maxRetryCount,
+            retryDelayNanoseconds: config.retryDelayNanoseconds,
+            failure: OpenRouterTranscriberError.self
+        )
+        return TranscriptionResult(text: text)
     }
 
     static func makeRequest(
@@ -100,14 +68,14 @@ struct OpenRouterTranscriber: Transcriber {
         endpoint: URL,
         samples: [Float]
     ) -> URLRequest {
-        var fields = [MultipartField(name: "model", value: config.model.rawValue)]
+        var fields = [(name: "model", value: config.model.rawValue)]
         if let languageCode = config.languageCode {
-            fields.append(MultipartField(name: "language", value: languageCode))
+            fields.append((name: "language", value: languageCode))
         }
         if config.model.supportsZeroDataRetention {
-            fields.append(MultipartField(name: "provider", value: #"{"zdr":true}"#))
+            fields.append((name: "provider", value: #"{"zdr":true}"#))
         }
-        var request = MultipartFormData.wavUploadRequest(
+        var request = CloudTranscription.uploadRequest(
             endpoint: endpoint,
             apiKey: apiKey,
             fields: fields,
@@ -168,7 +136,7 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
         }
     }
 
-    fileprivate var isRetryable: Bool {
+    var isRetryable: Bool {
         switch self {
         case .rateLimited, .serverError:
             return true

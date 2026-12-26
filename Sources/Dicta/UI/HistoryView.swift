@@ -76,7 +76,7 @@ private struct HistoryBrowser: View {
                             TranscriptRow(transcript: transcript)
                                 .tag(transcript.id ?? 0)
                                 .contextMenu {
-                                    Button("Copy") { store.copy(transcript) }
+                                    Button("Copy") { NSPasteboard.general.setText(transcript.text) }
                                 }
                         }
                     } header: {
@@ -202,7 +202,7 @@ private struct TranscriptDetail: View {
                         .labelsHidden()
                         .fixedSize()
                     }
-                    CopyButton { store.copy(text: displayedText) }
+                    CopyButton(text: displayedText)
                 }
                 if let url = store.recordingURL(for: transcript) {
                     PlaybackBar(url: url, duration: transcript.durationSec, player: player)

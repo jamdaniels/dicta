@@ -126,7 +126,7 @@ private struct OverviewContent: View {
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    CopyButton { store.copy(last) }
+                    CopyButton(text: last.text)
                 }
             }
         } else {
@@ -155,7 +155,7 @@ private struct OverviewContent: View {
         case let .downloading(progress):
             let message = progress.flatMap { $0 < 1 ? "Downloading the transcription model… \(Int(($0 * 100).rounded()))%" : nil }
                 ?? "Preparing the transcription model…"
-            NoticeCard(message: message, systemImage: "arrow.down.circle.dotted", tint: .secondary, showsActivity: true)
+            NoticeCard(message: message, tint: .secondary)
         case .notDownloaded where !state.transcriptionProvider.isLocal:
             NoticeCard(message: "Add an \(state.transcriptionProvider.displayName) API key in Settings.", systemImage: "key.fill", tint: .orange) {
                 state.openSettings(.transcription)
@@ -205,28 +205,27 @@ private struct Tile<Content: View>: View {
 
 private struct NoticeCard: View {
     let message: String
-    let systemImage: String
+    /// Nil shows a spinner instead.
+    var systemImage: String?
     let tint: Color
-    var showsActivity = false
-    var actionTitle = "Open Settings"
     var action: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
-            if showsActivity {
-                ProgressView()
-                    .controlSize(.small)
-            } else {
+            if let systemImage {
                 Image(systemName: systemImage)
                     .font(.title3)
                     .foregroundStyle(tint)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
             }
             Text(message)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
             if let action {
-                Button(actionTitle, action: action)
+                Button("Open Settings", action: action)
             }
         }
         .padding(16)

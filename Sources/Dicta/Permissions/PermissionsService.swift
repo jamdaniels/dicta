@@ -5,6 +5,23 @@ import CoreGraphics
 import Foundation
 import IOKit.hid
 
+enum Permission: String, CaseIterable, Identifiable {
+    case microphone = "Microphone"
+    case accessibility = "Accessibility"
+    case inputMonitoring = "Input Monitoring"
+
+    var id: Self { self }
+
+    /// Its page under Privacy & Security in System Settings.
+    var settingsAnchor: String {
+        switch self {
+        case .microphone: return "Privacy_Microphone"
+        case .accessibility: return "Privacy_Accessibility"
+        case .inputMonitoring: return "Privacy_ListenEvent"
+        }
+    }
+}
+
 @MainActor
 final class PermissionsService: ObservableObject {
     enum PermissionState: String {
@@ -14,12 +31,10 @@ final class PermissionsService: ObservableObject {
         case unknown
     }
 
-    @Published private(set) var microphone: PermissionState = .unknown
-    @Published private(set) var accessibility: PermissionState = .unknown
-    @Published private(set) var inputMonitoring: PermissionState = .unknown
+    @Published private(set) var states: [Permission: PermissionState] = [:]
 
     var missingCount: Int {
-        [microphone, accessibility, inputMonitoring].filter { $0 != .granted }.count
+        Permission.allCases.filter { states[$0] != .granted }.count
     }
 
     var allGranted: Bool { missingCount == 0 }
@@ -49,43 +64,38 @@ final class PermissionsService: ObservableObject {
     }
 
     func refresh() {
-        microphone = Self.microphoneState()
-        accessibility = Self.accessibilityState()
-        inputMonitoring = Self.inputMonitoringState()
-        AppLog.permissions.info("permissions mic=\(self.microphone.rawValue, privacy: .public) ax=\(self.accessibility.rawValue, privacy: .public) input=\(self.inputMonitoring.rawValue, privacy: .public)")
+        states = [
+            .microphone: Self.microphoneState(),
+            .accessibility: Self.accessibilityState(),
+            .inputMonitoring: Self.inputMonitoringState(),
+        ]
+        AppLog.permissions.info("permissions mic=\(self.states[.microphone]!.rawValue, privacy: .public) ax=\(self.states[.accessibility]!.rawValue, privacy: .public) input=\(self.states[.inputMonitoring]!.rawValue, privacy: .public)")
     }
 
-    func requestMicrophone() async {
-        _ = await AVCaptureDevice.requestAccess(for: .audio)
-        refresh()
-    }
-
-    func requestAccessibility() {
-        let options = [Self.axTrustedCheckOptionPromptKey: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(options)
-        openAccessibilitySettings()
-    }
-
-    func requestInputMonitoring() {
-        if !CGPreflightListenEventAccess() {
-            _ = CGRequestListenEventAccess()
+    func request(_ permission: Permission) {
+        switch permission {
+        case .microphone:
+            Task {
+                _ = await AVCaptureDevice.requestAccess(for: .audio)
+                refresh()
+            }
+        case .accessibility:
+            let options = [Self.axTrustedCheckOptionPromptKey: true] as CFDictionary
+            AXIsProcessTrustedWithOptions(options)
+            openSettings(for: .accessibility)
+        case .inputMonitoring:
+            if !CGPreflightListenEventAccess() {
+                _ = CGRequestListenEventAccess()
+            }
+            if !CGPreflightListenEventAccess() {
+                openSettings(for: .inputMonitoring)
+            }
+            refresh()
         }
-        if !CGPreflightListenEventAccess() {
-            openInputMonitoringSettings()
-        }
-        refresh()
     }
 
-    func openMicrophoneSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
-    }
-
-    func openAccessibilitySettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-    }
-
-    func openInputMonitoringSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+    func openSettings(for permission: Permission) {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(permission.settingsAnchor)")!)
     }
 
     func openKeyboardSettings() {

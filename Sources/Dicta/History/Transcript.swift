@@ -14,28 +14,21 @@ struct Transcript: Codable, FetchableRecord, PersistableRecord, Identifiable, Eq
     var audioFileName: String?
 
     init(
-        id: Int64? = nil,
         createdAt: Date = Date(),
         text: String,
         rawText: String? = nil,
-        wordCount: Int? = nil,
         durationSec: Double,
         audioFileName: String? = nil
     ) {
-        self.id = id
         self.createdAt = createdAt
         self.text = text
         self.rawText = rawText
-        self.wordCount = wordCount ?? Self.countWords(in: text)
+        self.wordCount = Self.countWords(in: text)
         self.durationSec = durationSec
         self.audioFileName = audioFileName
     }
 
     static func countWords(in text: String) -> Int {
         text.split(whereSeparator: \.isWhitespace).count
-    }
-
-    mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
     }
 }

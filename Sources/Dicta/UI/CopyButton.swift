@@ -2,13 +2,13 @@ import SwiftUI
 
 /// Copies on click and confirms by turning into a checkmark for a moment.
 struct CopyButton: View {
-    let action: () -> Void
+    let text: String
     @State private var showingCheckmark = false
     @State private var revertTask: Task<Void, Never>?
 
     var body: some View {
         Button {
-            action()
+            NSPasteboard.general.setText(text)
             withAnimation(.easeOut(duration: 0.05)) { showingCheckmark = true }
             revertTask?.cancel()
             revertTask = Task {
