@@ -12,9 +12,11 @@ protocol Transcriber: Sendable {
 
 /// A transcriber whose model is downloaded once and then runs on this Mac.
 protocol LocalTranscriber: Transcriber {
-    /// Loads the model ahead of the first dictation.
-    func prepare() async
     func isModelDownloaded() async -> Bool
+    /// Loads the downloaded model into memory; must happen before transcribing.
+    func load() async throws
+    func unload() async
+    func deleteModelFiles() async
     func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws
 }
 

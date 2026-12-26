@@ -9,8 +9,8 @@ struct PastePolicy {
 
     /// Whether a key press is the user's own paste shortcut (including variants
     /// like Shift-Command-V) rather than the one Dicta synthesizes.
-    func isUserPaste(keyCode: UInt16, flags: CGEventFlags, sourceUserData: Int64) -> Bool {
-        Int(keyCode) == kVK_ANSI_V
+    func isUserPaste(keyCode: UInt16, pasteKeyCode: UInt16, flags: CGEventFlags, sourceUserData: Int64) -> Bool {
+        keyCode == pasteKeyCode
             && flags.contains(.maskCommand)
             && !flags.contains(.maskControl)
             && sourceUserData != Self.synthesizedPasteMarker
@@ -33,7 +33,7 @@ final class PasteService {
 
     func insert(_ text: String) {
         guard !IsSecureEventInputEnabled() else {
-            NSPasteboard.general.setText(text)
+            NSPasteboard.general.setText(text, onlyOnThisMac: true)
             AppNotification.secureInputBlockedInsertion()
             AppLog.paste.info("secure input fallback")
             return
@@ -82,8 +82,9 @@ final class PasteService {
 
     private func synthesizePaste() {
         let source = CGEventSource(stateID: .hidSystemState)
-        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
-        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+        let key = CGKeyCode(KeyboardLayout.pasteKeyCode())
+        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true)
+        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
         keyDown?.flags = .maskCommand
         keyUp?.flags = .maskCommand
         keyDown?.setIntegerValueField(.eventSourceUserData, value: PastePolicy.synthesizedPasteMarker)
@@ -94,28 +95,41 @@ final class PasteService {
 }
 
 extension NSPasteboard {
-    /// Replaces the contents with plain text.
-    func setText(_ text: String) {
-        clearContents()
+    /// Replaces the contents with plain text. `onlyOnThisMac` keeps it off
+    /// Universal Clipboard.
+    func setText(_ text: String, onlyOnThisMac: Bool = false) {
+        prepareForNewContents(with: onlyOnThisMac ? .currentHostOnly : [])
         setString(text, forType: .string)
     }
 }
 
 struct PasteboardSnapshot {
+    /// How password managers mark what they copy (nspasteboard.org).
+    private static let privateTypes: Set<NSPasteboard.PasteboardType> = [
+        .init("org.nspasteboard.ConcealedType"),
+        .init("org.nspasteboard.TransientType"),
+    ]
+
     private let items: [[NSPasteboard.PasteboardType: Data]]
 
-    static func capture() -> PasteboardSnapshot {
-        let items = NSPasteboard.general.pasteboardItems?.map { item in
+    /// Whether the contents are a password or similar, which must not reach
+    /// Universal Clipboard.
+    let isConcealed: Bool
+
+    static func capture(from pasteboard: NSPasteboard = .general) -> PasteboardSnapshot {
+        let isConcealed = !privateTypes.isDisjoint(with: pasteboard.types ?? [])
+        let items = pasteboard.pasteboardItems?.map { item in
             Dictionary<NSPasteboard.PasteboardType, Data>(uniqueKeysWithValues: item.types.compactMap { type in
                 guard let data = item.data(forType: type) else { return nil }
                 return (type, data)
             })
         } ?? []
-        return PasteboardSnapshot(items: items)
+        return PasteboardSnapshot(items: items, isConcealed: isConcealed)
     }
 
     func restore() {
-        NSPasteboard.general.clearContents()
+        // Everything else stays available to the user's other devices.
+        NSPasteboard.general.prepareForNewContents(with: isConcealed ? .currentHostOnly : [])
         let restored = items.map { entry in
             let item = NSPasteboardItem()
             for (type, data) in entry {

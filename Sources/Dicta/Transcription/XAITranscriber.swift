@@ -4,6 +4,8 @@ struct XAITranscriptionConfig: Sendable, Equatable {
     var languageCode = "en"
     var formatText = true
     var cleanupLevel: TranscriptionCleanupLevel = .none
+    /// For each request, the transcription as well as the cleanup.
+    var timeout: TimeInterval = 20
     var maxRetryCount = 2
     var retryDelayNanoseconds: UInt64 = 300_000_000
 }
@@ -74,7 +76,14 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
             (name: "language", value: config.languageCode),
             (name: "filler_words", value: "false")
         ]
-        return CloudTranscription.uploadRequest(endpoint: endpoint, apiKey: apiKey, fields: fields, samples: samples)
+        var request = CloudTranscription.uploadRequest(
+            endpoint: endpoint,
+            apiKey: apiKey,
+            fields: fields,
+            samples: samples
+        )
+        request.timeoutInterval = config.timeout
+        return request
     }
 
     private func cleanedResultOrOriginal(_ text: String) async -> TranscriptionResult {
@@ -85,7 +94,8 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
             let cleaner = XAITextCleaner(
                 apiKey: apiKey,
                 endpoint: cleanupEndpoint,
-                session: session
+                session: session,
+                timeout: config.timeout
             )
             return TranscriptionResult(
                 text: try await cleaner.clean(text, level: config.cleanupLevel),
@@ -101,7 +111,7 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
 extension XAITranscriberError: CloudTranscriberError {
     init(httpStatus: Int) {
         switch httpStatus {
-        case 400:
+        case 400, 404, 413:
             self = .badRequest
         case 401, 403:
             self = .rejectedAPIKey
@@ -146,9 +156,11 @@ extension XAITranscriberError: CloudTranscriberError {
 
     var isRetryable: Bool {
         switch self {
-        case .network, .rateLimited, .serverError, .invalidResponse:
+        case .rateLimited, .serverError:
             return true
-        case .missingAPIKey, .rejectedAPIKey, .badRequest, .emptyTranscript:
+        case let .network(error):
+            return CloudTranscription.isRetryable(networkError: error)
+        case .missingAPIKey, .rejectedAPIKey, .badRequest, .invalidResponse, .emptyTranscript:
             return false
         }
     }

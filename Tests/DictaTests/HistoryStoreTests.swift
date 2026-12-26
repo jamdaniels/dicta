@@ -33,6 +33,26 @@ import Testing
         #expect(try store.fetchRecent().map(\.text) == ["new"])
     }
 
+    @Test func deletedTranscriptsAreErasedFromTheFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("history.sqlite")
+        let store = try HistoryStore(url: url)
+        let now = Date()
+        for index in 0..<200 {
+            let isOld = index.isMultiple(of: 2)
+            try store.insert(
+                text: isOld ? "secretmarker \(index)" : "kept \(index)",
+                durationSec: 1,
+                createdAt: isOld ? now.addingTimeInterval(-31 * 24 * 60 * 60) : now
+            )
+        }
+        #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) != nil)
+        try store.prune(now: now)
+        #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
+    }
+
     @Test func savedRecordingIsPlayableUntilPruned() throws {
         let store = try HistoryStore(inMemory: true)
         defer { try? FileManager.default.removeItem(at: store.recordingsDirectory) }

@@ -174,6 +174,19 @@ import Testing
         }
     }
 
+    @Test func givesUpAfterOneTimeout() async {
+        let log = RequestLog()
+        let error = await failure { request in
+            log.append("\(request.timeoutInterval)")
+            throw URLError(.timedOut)
+        }
+        guard case .network = error else {
+            Issue.record("Expected network error, got \(String(describing: error))")
+            return
+        }
+        #expect(log.paths == ["20.0"])
+    }
+
     @Test func emptyTextFails() async {
         let error = await failure { _ in response(status: 200, body: #"{"text":"   "}"#) }
         guard case .emptyTranscript = error else {

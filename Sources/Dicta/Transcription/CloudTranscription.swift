@@ -52,6 +52,13 @@ enum CloudTranscription {
         }
     }
 
+    /// Waiting out a second timeout, or retrying while offline, only delays
+    /// the local fallback.
+    static func isRetryable(networkError error: Error) -> Bool {
+        let code = (error as? URLError)?.code
+        return code != .timedOut && code != .notConnectedToInternet
+    }
+
     static func send<Failure: CloudTranscriberError>(
         _ request: URLRequest,
         session: URLSession,

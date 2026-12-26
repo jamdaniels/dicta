@@ -1,9 +1,10 @@
+import AppKit
 import Carbon.HIToolbox
 import CoreGraphics
 import Testing
 @testable import Dicta
 
-@Suite struct PastePolicyTests {
+@MainActor @Suite struct PastePolicyTests {
     @Test func restoreOnlyWhenClipboardStillContainsTranscript() {
         let policy = PastePolicy()
         #expect(policy.shouldRestorePasteboard(expectedChangeCount: 12, currentChangeCount: 12))
@@ -23,11 +24,34 @@ import Testing
         #expect(!isUserPaste(flags: .maskCommand, sourceUserData: PastePolicy.synthesizedPasteMarker))
     }
 
+    /// On a private pasteboard, not the user's clipboard.
+    @Test func recognizesPasswordsOnTheClipboard() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.setText("hello")
+        #expect(!PasteboardSnapshot.capture(from: pasteboard).isConcealed)
+        pasteboard.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+        #expect(PasteboardSnapshot.capture(from: pasteboard).isConcealed)
+    }
+
+    @Test func findsTheVKeyOfTheLayout() throws {
+        #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.US")) == UInt16(kVK_ANSI_V))
+        #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.Dvorak")) == UInt16(kVK_ANSI_Period))
+        #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.DVORAK-QWERTYCMD")) == UInt16(kVK_ANSI_V))
+    }
+
+    private func layout(_ id: String) throws -> Data {
+        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+        let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource]
+        let property = try #require(TISGetInputSourceProperty(try #require(sources?.first), kTISPropertyUnicodeKeyLayoutData))
+        return Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+    }
+
     private func isUserPaste(
         keyCode: Int = kVK_ANSI_V,
         flags: CGEventFlags,
         sourceUserData: Int64 = 0
     ) -> Bool {
-        PastePolicy().isUserPaste(keyCode: UInt16(keyCode), flags: flags, sourceUserData: sourceUserData)
+        PastePolicy().isUserPaste(keyCode: UInt16(keyCode), pasteKeyCode: UInt16(kVK_ANSI_V), flags: flags, sourceUserData: sourceUserData)
     }
 }

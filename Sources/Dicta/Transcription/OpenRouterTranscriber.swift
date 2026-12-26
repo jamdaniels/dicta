@@ -141,10 +141,7 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
         case .rateLimited, .serverError:
             return true
         case let .network(error):
-            // Waiting out a second timeout, or retrying while offline, only
-            // delays the local fallback.
-            let code = (error as? URLError)?.code
-            return code != .timedOut && code != .notConnectedToInternet
+            return CloudTranscription.isRetryable(networkError: error)
         case .missingAPIKey, .rejectedAPIKey, .insufficientCredits, .badRequest, .invalidResponse, .emptyTranscript:
             return false
         }

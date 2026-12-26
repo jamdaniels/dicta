@@ -39,6 +39,9 @@ final class PermissionsService: ObservableObject {
 
     var allGranted: Bool { missingCount == 0 }
 
+    /// Runs only while something is missing, to notice it being granted in
+    /// System Settings.
+    private nonisolated(unsafe) var refreshTimer: Timer?
     private nonisolated(unsafe) var activationObserver: NSObjectProtocol?
 
     // String value of kAXTrustedCheckOptionPrompt; the C global is not concurrency-safe to reference.
@@ -58,18 +61,33 @@ final class PermissionsService: ObservableObject {
     }
 
     deinit {
+        refreshTimer?.invalidate()
         if let activationObserver {
             NotificationCenter.default.removeObserver(activationObserver)
         }
     }
 
     func refresh() {
-        states = [
+        let current: [Permission: PermissionState] = [
             .microphone: Self.microphoneState(),
             .accessibility: Self.accessibilityState(),
             .inputMonitoring: Self.inputMonitoringState(),
         ]
+        defer { updateRefreshTimer() }
+        guard current != states else { return }
+        states = current
         AppLog.permissions.info("permissions mic=\(self.states[.microphone]!.rawValue, privacy: .public) ax=\(self.states[.accessibility]!.rawValue, privacy: .public) input=\(self.states[.inputMonitoring]!.rawValue, privacy: .public)")
+    }
+
+    private func updateRefreshTimer() {
+        if allGranted {
+            refreshTimer?.invalidate()
+            refreshTimer = nil
+        } else if refreshTimer == nil {
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
     }
 
     func request(_ permission: Permission) {

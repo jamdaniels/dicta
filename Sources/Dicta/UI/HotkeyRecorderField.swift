@@ -16,6 +16,8 @@ struct HotkeyRecorderField: View {
 
     @State private var monitor: Any?
     @State private var pendingModifierKeyCode: UInt16?
+    /// The last keys pressed can't be a hotkey.
+    @State private var wasRejected = false
 
     private var isRecording: Bool { monitor != nil }
 
@@ -44,6 +46,10 @@ struct HotkeyRecorderField: View {
         }
         .onAppear { if spec == nil { startRecording() } }
         .onDisappear { stopRecording() }
+        // The global hotkey is off while recording, so don't leave it that way.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            stopRecording()
+        }
     }
 
     private var keycap: some View {
@@ -74,7 +80,7 @@ struct HotkeyRecorderField: View {
     }
 
     private var label: String {
-        if isRecording { return "Press keys…" }
+        if isRecording { return wasRejected ? "Add ⌃ or ⌥" : "Press keys…" }
         if let spec { return spec.displayName }
         return "Set a shortcut…"
     }
@@ -83,6 +89,7 @@ struct HotkeyRecorderField: View {
         // Don't start a second capture while another field is already recording.
         guard monitor == nil, !state.isCapturingHotkey else { return }
         state.isCapturingHotkey = true
+        wasRejected = false
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             handle(event) ? nil : event
         }
@@ -119,6 +126,8 @@ struct HotkeyRecorderField: View {
             }
             if let newSpec = HotkeySpec(modifiers: .init(event.cgFlags), keyCode: event.keyCode) {
                 commit(newSpec)
+            } else {
+                wasRejected = true
             }
             return true
         case .flagsChanged:

@@ -21,11 +21,13 @@ struct DictaApp: App {
             // The icon stays constant while recording — macOS already shows its
             // own microphone indicator in the menu bar.
             Image(nsImage: MenuBarIcon.buddy)
+                .accessibilityLabel("Dicta")
                 .onAppear {
                     // The menu-bar label is the app's only persistent view; use
                     // it to start lifetime services and bridge openWindow to
                     // AppState.
                     state.openMainWindowAction = { openWindow(id: "main") }
+                    appDelegate.reopen = { state.openMainWindow() }
                     state.startServices()
                 }
         }
@@ -40,6 +42,10 @@ struct DictaApp: App {
         .defaultSize(width: 680, height: 600)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { state.openMainWindow(at: .settings) }
+                    .keyboardShortcut(",")
+            }
         }
     }
 }

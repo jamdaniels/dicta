@@ -75,7 +75,7 @@ private struct SettingsContent: View {
                     Spacer(minLength: 4)
                     if needsAttention(pane) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.yellow)
+                            .foregroundStyle(.orange)
                             .accessibilityLabel("Needs attention")
                     }
                 }
@@ -246,8 +246,7 @@ private struct SettingsContent: View {
         return LabeledContent("API key") {
             HStack(spacing: 8) {
                 if let error = status.error {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                    ErrorLabel(error)
                 } else if status.isSaved {
                     Label("Saved", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
@@ -264,9 +263,14 @@ private struct SettingsContent: View {
 
     @ViewBuilder private var openRouterRows: some View {
         apiKeyRow(for: .openRouter)
-        Picker("Model", selection: $state.openRouterModel) {
+        Picker(selection: $state.openRouterModel) {
             ForEach(OpenRouterModel.allCases) { model in
                 Text(model.displayName).tag(model)
+            }
+        } label: {
+            Text("Model")
+            if !state.openRouterModel.supportsZeroDataRetention {
+                Text("No zero data retention: the provider may keep recordings.")
             }
         }
         Picker("Language", selection: $state.openRouterLanguageCode) {
@@ -313,13 +317,12 @@ private struct SettingsContent: View {
                 HStack(spacing: 10) {
                     Label("Audio detected", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
-                    Button("Test Again") { state.micTestState = .idle }
+                    Button("Test Again") { state.runMicTest() }
                 }
             case let .failed(message):
                 HStack(spacing: 10) {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
-                    Button("Test Again") { state.micTestState = .idle }
+                    ErrorLabel(message)
+                    Button("Test Again") { state.runMicTest() }
                 }
             }
         }
@@ -373,8 +376,7 @@ private struct SettingsContent: View {
                     .foregroundStyle(.green)
             case let .failed(message):
                 HStack(spacing: 10) {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                    ErrorLabel(message)
                         .lineLimit(2)
                     Button("Retry") { state.downloadModel() }
                 }
@@ -597,9 +599,8 @@ private struct APIKeySheet: View {
                 .onSubmit(save)
 
             if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                ErrorLabel(errorMessage)
                     .font(.caption)
-                    .foregroundStyle(.yellow)
             }
 
             HStack {

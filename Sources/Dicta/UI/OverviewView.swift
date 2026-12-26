@@ -4,18 +4,24 @@ struct OverviewView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        OverviewContent(state: state, store: state.historyStore)
+        OverviewContent(state: state, store: state.historyStore, permissions: state.permissions)
     }
 }
 
 private struct OverviewContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var store: HistoryStore
+    @ObservedObject var permissions: PermissionsService
     @State private var stats = HistoryStore.OverviewStats()
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
+                if !permissions.allGranted {
+                    NoticeCard(message: "Dicta needs your permission before you can dictate.", systemImage: "checkmark.shield", tint: .orange) {
+                        state.openSettings(.permissions)
+                    }
+                }
                 modelNotice
 
                 HStack(spacing: 14) {
@@ -164,8 +170,8 @@ private struct OverviewContent: View {
             NoticeCard(message: "The transcription model isn't downloaded yet.", systemImage: "arrow.down.circle", tint: .orange) {
                 state.openSettings(.transcription)
             }
-        case .failed:
-            NoticeCard(message: "The model download failed.", systemImage: "exclamationmark.triangle.fill", tint: .yellow) {
+        case let .failed(message):
+            NoticeCard(message: message, systemImage: "exclamationmark.triangle.fill", tint: .orange) {
                 state.openSettings(.transcription)
             }
         }

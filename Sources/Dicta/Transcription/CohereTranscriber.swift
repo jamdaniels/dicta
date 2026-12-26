@@ -19,8 +19,7 @@ actor CohereTranscriber: LocalTranscriber {
 
     private let pipeline = CoherePipeline()
     private var language: CohereAsrConfig.Language?
-    /// Kept once it finishes; cleared only when loading fails.
-    private var loadTask: Task<CoherePipeline.LoadedModels, Error>?
+    private var models: CoherePipeline.LoadedModels?
 
     /// Unknown or empty codes mean automatic detection.
     func setLanguage(code: String) {
@@ -29,7 +28,7 @@ actor CohereTranscriber: LocalTranscriber {
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
         let language = language
-        let models = try await loadModels()
+        guard let models else { throw LocalModels.ModelError.loadFailed }
         let result = try await pipeline.transcribeLong(
             audio: samples,
             models: models,
@@ -48,10 +47,6 @@ actor CohereTranscriber: LocalTranscriber {
         return TranscriptionResult(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    func prepare() async {
-        _ = try? await loadModels()
-    }
-
     func isModelDownloaded() async -> Bool {
         // FluidAudio only gives a file its final name once it is complete, but
         // an interrupted download can leave a partly filled bundle.
@@ -65,41 +60,32 @@ actor CohereTranscriber: LocalTranscriber {
         }
     }
 
-    func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws {
-        _ = try await loadModels(progress: progress)
+    func load() async throws {
+        guard models == nil else { return }
+        models = try await CoherePipeline.loadModels(
+            encoderDir: Self.modelDirectory,
+            decoderDir: Self.modelDirectory,
+            vocabDir: Self.modelDirectory,
+            model: .transcribe2Nano,
+            wordTimestamps: false
+        )
     }
 
-    private func loadModels(
-        progress: (@Sendable (Double) -> Void)? = nil
-    ) async throws -> CoherePipeline.LoadedModels {
-        if let loadTask { return try await loadTask.value }
-        let task = Task<CoherePipeline.LoadedModels, Error> {
-            try await ModelHub.loadWithRecovery(
-                Self.repo,
-                directory: MLModelConfigurationUtils.defaultModelsDirectory(),
-                requiredFiles: Self.requiredFiles,
-                variant: Self.variant,
-                // FluidAudio reports the download as the first half of the progress.
-                progressHandler: { progress?(min(1, $0.fractionCompleted * 2)) }
-            ) {
-                try await CoherePipeline.loadModels(
-                    encoderDir: Self.modelDirectory,
-                    decoderDir: Self.modelDirectory,
-                    vocabDir: Self.modelDirectory,
-                    model: .transcribe2Nano,
-                    wordTimestamps: false
-                )
-            }
-        }
-        loadTask = task
-        do {
-            let models = try await task.value
-            AppLog.model.info("Cohere ASR model ready")
-            return models
-        } catch {
-            loadTask = nil
-            AppLog.model.error("Cohere model load failed: \(String(describing: error), privacy: .public)")
-            throw error
-        }
+    func unload() {
+        models = nil
+    }
+
+    func deleteModelFiles() {
+        ModelHub.clearCache(for: Self.repo, directory: MLModelConfigurationUtils.defaultModelsDirectory())
+    }
+
+    func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await ModelHub.download(
+            Self.repo,
+            to: MLModelConfigurationUtils.defaultModelsDirectory(),
+            variant: Self.variant,
+            // FluidAudio reports the download as the first half of the progress.
+            progressHandler: { progress(min(1, $0.fractionCompleted * 2)) }
+        )
     }
 }

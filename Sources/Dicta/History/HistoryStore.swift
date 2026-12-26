@@ -47,8 +47,12 @@ final class HistoryStore: ObservableObject {
     init(url: URL = AppPaths.historyDatabaseURL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         recordingsDirectory = url.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
-        dbQueue = try DatabaseQueue(path: url.path)
+        var configuration = Configuration()
+        // Overwrite deleted transcripts instead of leaving them in free space.
+        configuration.prepareDatabase { try $0.execute(sql: "PRAGMA secure_delete = ON") }
+        dbQueue = try DatabaseQueue(path: url.path, configuration: configuration)
         try migrator.migrate(dbQueue)
+        try eraseOldRemnants()
     }
 
     init(inMemory: Bool) throws {
@@ -92,6 +96,15 @@ final class HistoryStore: ObservableObject {
                 atPath: candidate,
                 toPath: candidate + suffix
             )
+        }
+    }
+
+    /// Once, for transcripts deleted before `secure_delete` was on. Not a
+    /// migration because those run in a transaction, where VACUUM can't.
+    private func eraseOldRemnants() throws {
+        try dbQueue.writeWithoutTransaction { db in
+            guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { return }
+            try db.execute(sql: "VACUUM; PRAGMA user_version = 1")
         }
     }
 

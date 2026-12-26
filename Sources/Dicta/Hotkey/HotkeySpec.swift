@@ -59,9 +59,24 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         modifierKeys[code].map { flags.rawValue & $0.flagBit != 0 }
     }
 
-    /// Nil for Escape, which always cancels.
+    private static let functionKeyCodes: Set<UInt16> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90
+    ]
+
+    /// Whether another modifier than the hotkey's own is held. Then it is part
+    /// of a shortcut, not a dictation.
+    static func isOtherModifierDown(than code: UInt16, flags: CGEventFlags) -> Bool {
+        if code != fnKeyCode, flags.contains(.maskSecondaryFn) { return true }
+        return modifierKeys.contains { $0.key != code && flags.rawValue & $0.value.flagBit != 0 }
+    }
+
+    /// Nil for Escape, which always cancels, and for keys that type text or
+    /// belong to apps: except for function keys, one needs Control, Option, or
+    /// Command with another modifier.
     init?(modifiers: ModifierSet, keyCode: UInt16) {
         guard keyCode != Self.escapeKeyCode else { return nil }
+        guard Self.functionKeyCodes.contains(keyCode)
+            || !modifiers.isSubset(of: .shift) && modifiers != .command else { return nil }
         self = modifiers.isEmpty ? .key(keyCode) : .modifiedKey(modifiers: modifiers, keyCode: keyCode)
     }
 
@@ -73,6 +88,15 @@ enum HotkeySpec: Codable, Equatable, Hashable {
             return nil
         case let .key(code), let .modifiedKey(_, code):
             return code
+        }
+    }
+
+    /// The key code of a modifier-only hotkey; nil for the others.
+    var modifierKeyCode: UInt16? {
+        switch self {
+        case .fn: return Self.fnKeyCode
+        case let .modifierKey(code): return code
+        case .key, .modifiedKey: return nil
         }
     }
 

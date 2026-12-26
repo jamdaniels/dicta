@@ -5,7 +5,8 @@ final class EventTapMonitor {
     var onHotkeyDown: (() -> Void)?
     var onHotkeyUp: (() -> Void)?
     /// Another key was pressed while a modifier-only hotkey is held, e.g. the
-    /// Delete in Fn-Delete. The event still reaches the frontmost app.
+    /// Delete in Fn-Delete or the Shift in Shift-Command. The event still
+    /// reaches the frontmost app.
     var onOtherKeyDown: (() -> Void)?
     /// Called on the main thread from the tap callback. Returns true when the
     /// Esc press canceled an active dictation and must not reach the frontmost
@@ -75,8 +76,9 @@ final class EventTapMonitor {
             return Unmanaged.passUnretained(event)
         }
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        if type == .keyDown, PastePolicy().isUserPaste(
+        if type == .keyDown, event.flags.contains(.maskCommand), PastePolicy().isUserPaste(
             keyCode: keyCode,
+            pasteKeyCode: KeyboardLayout.pasteKeyCode(),
             flags: event.flags,
             sourceUserData: event.getIntegerValueField(.eventSourceUserData)
         ) {
@@ -123,15 +125,22 @@ final class EventTapMonitor {
 
     private func handleFlags(_ event: CGEvent) {
         // A modifier-only hotkey is already held: only its own release ends the
-        // session. Events from other modifiers aren't relevant to it.
+        // session.
         if let activeSpec {
             if let isDown = modifierDown(for: activeSpec, event: event), !isDown {
                 self.activeSpec = nil
                 onHotkeyUp?()
+            } else if let code = activeSpec.modifierKeyCode,
+                      HotkeySpec.isOtherModifierDown(than: code, flags: event.flags) {
+                onOtherKeyDown?()
             }
             return
         }
-        for spec in specs where modifierDown(for: spec, event: event) == true {
+        // Only the key's own press starts a dictation, not another modifier's
+        // release while it is held.
+        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        guard !HotkeySpec.isOtherModifierDown(than: keyCode, flags: event.flags) else { return }
+        for spec in specs where spec.modifierKeyCode == keyCode && modifierDown(for: spec, event: event) == true {
             activeSpec = spec
             onHotkeyDown?()
             return

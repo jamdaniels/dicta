@@ -87,14 +87,17 @@ final class AppState: ObservableObject {
     let pasteService = PasteService()
     let historyStore: HistoryStore
     let recordingPlayer = RecordingPlayer()
-    /// The default local model, and the fallback when a cloud provider fails.
-    private let parakeetTranscriber = FluidAudioTranscriber()
-    private let cohereTranscriber = CohereTranscriber()
+    private let cohereTranscriber: CohereTranscriber
+    private let localModels: LocalModels
     let eventTap = EventTapMonitor()
     let pillWindow = RecordingPillWindow()
 
     private var hotkeyEngine = HotkeyEngine()
-    private var modelDownloadTasks: [TranscriptionProvider: Task<Void, Never>] = [:]
+    private var modelDownloadTasks: [TranscriptionProvider: Task<Void, Error>] = [:]
+    /// Set once the user knows the selected local model was replaced.
+    private var announcedLocalFallback: TranscriptionProvider?
+    private var transcriptionTask: Task<Void, Never>?
+    private var failureDismissTask: Task<Void, Never>?
     private var micTestTask: Task<Void, Never>?
     private var tapTimer: Timer?
     /// Identifies the current dictation. Recorder callbacks arrive later, so
@@ -105,6 +108,9 @@ final class AppState: ObservableObject {
     private var screenFrames = NSScreen.screens.map(\.frame)
 
     init() {
+        let cohereTranscriber = CohereTranscriber()
+        self.cohereTranscriber = cohereTranscriber
+        localModels = LocalModels([.localParakeet: FluidAudioTranscriber(), .localCohere: cohereTranscriber])
         historyStore = HistoryStore.openWithRecovery()
         do {
             try historyStore.prune()
@@ -119,7 +125,6 @@ final class AppState: ObservableObject {
         configureHotkey()
         configureRecorder()
         schedulePruning()
-        AppNotification.requestAuthorization()
     }
 
     /// All bound hotkeys. Always non-empty: clearing the last one falls back to
@@ -189,10 +194,11 @@ final class AppState: ObservableObject {
             MainActor.assumeIsolated { self?.eventTap.start() }
         }
         refreshSelectedProviderState()
-    }
-
-    private func localTranscriber(for provider: TranscriptionProvider) -> any LocalTranscriber {
-        provider == .localCohere ? cohereTranscriber : parakeetTranscriber
+        // Without them the hotkey does nothing, and only the menu bar icon shows.
+        if !permissions.allGranted {
+            openSettings(.permissions)
+            openMainWindow()
+        }
     }
 
     /// Local model work can outlive a switch to another provider, whose own
@@ -202,44 +208,63 @@ final class AppState: ObservableObject {
         modelState = newState
     }
 
-    /// Warm-loads a cached model so the first dictation is instant.
+    /// Warm-loads a downloaded model so the first dictation is instant.
     private func prepareLocalModel(_ provider: TranscriptionProvider) async {
-        let transcriber = localTranscriber(for: provider)
-        let isDownloaded = await transcriber.isModelDownloaded()
+        let isDownloaded = await localModels.isDownloaded(provider)
         let isDownloading = modelDownloadTasks[provider] != nil
         setLocalModelState(isDownloaded || isDownloading ? .downloading(progress: nil) : .notDownloaded, for: provider)
         guard isDownloaded, !isDownloading else { return }
-        await transcriber.prepare()
-        setLocalModelState(await transcriber.isModelDownloaded() ? .ready : .notDownloaded, for: provider)
+        do {
+            try await loadIfSelected(provider)
+            setLocalModelState(.ready, for: provider)
+        } catch {
+            setLocalModelState(.failed(Self.friendlyMessage(for: error)), for: provider)
+        }
     }
 
-    /// Downloads (or finishes loading) the ASR model, reporting progress via
+    private func loadIfSelected(_ provider: TranscriptionProvider) async throws {
+        try await localModels.prepare(provider) { [weak self] in self?.transcriptionProvider == provider }
+    }
+
+    /// Downloads and loads the selected model, reporting progress via
     /// `modelState`. Safe to call repeatedly; concurrent calls share one task.
     func downloadModel() {
         startLocalModelDownload(transcriptionProvider)
     }
 
     @discardableResult
-    private func startLocalModelDownload(_ provider: TranscriptionProvider) -> Task<Void, Never> {
+    private func startLocalModelDownload(_ provider: TranscriptionProvider) -> Task<Void, Error> {
         if let task = modelDownloadTasks[provider] { return task }
-        let transcriber = localTranscriber(for: provider)
         setLocalModelState(.downloading(progress: nil), for: provider)
         let task = Task {
+            defer { modelDownloadTasks[provider] = nil }
             do {
-                try await transcriber.downloadModel { fraction in
-                    Task { @MainActor [weak self] in
-                        guard let self, case .downloading = self.modelState else { return }
-                        self.setLocalModelState(.downloading(progress: fraction), for: provider)
-                    }
-                }
+                try await downloadAndLoad(provider)
                 setLocalModelState(.ready, for: provider)
             } catch {
+                AppLog.model.error("model download failed: \(String(describing: error), privacy: .public)")
                 setLocalModelState(.failed(Self.friendlyMessage(for: error)), for: provider)
+                throw error
             }
-            modelDownloadTasks[provider] = nil
         }
         modelDownloadTasks[provider] = task
         return task
+    }
+
+    private func downloadAndLoad(_ provider: TranscriptionProvider) async throws {
+        if await localModels.isDownloaded(provider) {
+            // Retrying after a failed load. If it fails again, the files are
+            // probably damaged, so download them again.
+            if (try? await loadIfSelected(provider)) != nil { return }
+            await localModels.deleteFiles(of: provider)
+        }
+        try await localModels.download(provider) { [weak self] fraction in
+            Task { @MainActor in
+                guard let self, case .downloading = self.modelState else { return }
+                self.setLocalModelState(.downloading(progress: fraction), for: provider)
+            }
+        }
+        try await loadIfSelected(provider)
     }
 
     func saveAPIKey(_ apiKey: String, for provider: TranscriptionProvider) {
@@ -310,7 +335,6 @@ final class AppState: ObservableObject {
 
     func refreshMicrophoneSelection() {
         microphoneSelection = .current()
-        selectedMicrophoneUID = activeMicrophoneUID
     }
 
     func cancelRecording() {
@@ -318,6 +342,14 @@ final class AppState: ObservableObject {
         recorder.cancel()
         recordingState = .idle
         AppLog.recording.info("recording canceled")
+    }
+
+    private func cancelTranscription() {
+        // Also drops samples the recorder is still about to hand over.
+        recordingSession += 1
+        transcriptionTask?.cancel()
+        recordingState = .idle
+        AppLog.transcription.info("transcription canceled")
     }
 
     private func configureHotkey() {
@@ -387,6 +419,10 @@ final class AppState: ObservableObject {
     /// Returns true when Esc canceled an active dictation (the keystroke must
     /// then be swallowed rather than delivered to the frontmost app).
     private func handleEscape() -> Bool {
+        if case .transcribing = recordingState {
+            cancelTranscription()
+            return true
+        }
         let outputs = hotkeyEngine.escPressed()
         apply(outputs)
         return outputs.contains(.cancelRecording)
@@ -431,10 +467,7 @@ final class AppState: ObservableObject {
                 self.recorder.start(preferredUID: self.selectedMicrophoneUID) { continuation.resume(returning: $0) }
             }
             guard !Task.isCancelled else { return }
-            switch startResult {
-            case let .success(uid):
-                self.selectedMicrophoneUID = uid
-            case let .failure(error):
+            if case let .failure(error) = startResult {
                 AppLog.recording.error("mic test start failed: \(String(describing: error), privacy: .public)")
                 if case AudioRecorder.RecorderError.noInputDevice = error {
                     self.micTestState = .failed("No microphone selected")
@@ -500,8 +533,7 @@ final class AppState: ObservableObject {
             timeout.cancel()
             guard let self, session == self.recordingSession else { return }
             switch result {
-            case let .success(uid):
-                if uid != self.selectedMicrophoneUID { self.selectedMicrophoneUID = uid }
+            case .success:
                 if self.playStartSound, self.isRecording { SoundPlayer.play(self.recordingCue) }
                 let elapsedMs = Int(Date().timeIntervalSince(pressedAt) * 1000)
                 AppLog.recording.info("recording started ms=\(elapsedMs, privacy: .public)")
@@ -581,11 +613,13 @@ final class AppState: ObservableObject {
             return
         }
 
-        Task {
+        let session = recordingSession
+        transcriptionTask = Task {
             do {
                 let started = ContinuousClock.now
                 let source = transcriptionSourceName
                 let result = try await transcribeWithSelectedProvider(samples: samples)
+                guard session == recordingSession else { return }
                 let elapsedMs = Int((ContinuousClock.now - started) / .milliseconds(1))
                 AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public) selected=\(source, privacy: .public) ms=\(elapsedMs, privacy: .public)")
                 if !result.text.isEmpty { pasteService.insert(result.text) }
@@ -601,6 +635,7 @@ final class AppState: ObservableObject {
                     )
                 }
             } catch {
+                guard session == recordingSession else { return }
                 fail(withMessage: Self.friendlyMessage(for: error))
                 AppLog.transcription.error("transcription failed: \(String(describing: error), privacy: .public)")
             }
@@ -666,8 +701,9 @@ final class AppState: ObservableObject {
         do {
             return try await makeTranscriber().transcribe(samples: samples)
         } catch {
+            try Task.checkCancellation()
             let cloudError = error as? any CloudTranscriberError
-            let isDownloaded = await parakeetTranscriber.isModelDownloaded()
+            let isDownloaded = await localModels.isDownloaded(.localParakeet)
             switch TranscriptionFallbackPolicy().decision(
                 isAuthFailure: cloudError?.isAuthFailure ?? false,
                 isLocalModelDownloaded: isDownloaded
@@ -677,7 +713,7 @@ final class AppState: ObservableObject {
                 if surfaceKeyIssue, let cloudError {
                     AppNotification.cloudKeyFailedFellBackToLocal(reason: cloudError.userMessage)
                 }
-                return try await parakeetTranscriber.transcribe(samples: samples)
+                return try await localModels.transcribe(samples, with: .localParakeet).result
             case .fail:
                 AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
                 throw error
@@ -689,21 +725,32 @@ final class AppState: ObservableObject {
         _ provider: TranscriptionProvider,
         samples: [Float]
     ) async throws -> TranscriptionResult {
-        let transcriber = localTranscriber(for: provider)
-        let isModelDownloaded = await transcriber.isModelDownloaded()
-        if modelState != .ready || !isModelDownloaded {
-            // Route a missing model through the shared download task so Settings
-            // shows progress instead of the app silently stalling.
-            await startLocalModelDownload(provider).value
+        if await !localModels.isDownloaded(provider) {
+            // Settings shows the progress. Only wait for it if there is no
+            // other model to use meanwhile.
+            let download = startLocalModelDownload(provider)
+            if await !localModels.isAnyDownloaded() { try await download.value }
         }
-        return try await transcriber.transcribe(samples: samples)
+        let (result, used) = try await localModels.transcribe(samples, with: provider)
+        if used == provider {
+            setLocalModelState(.ready, for: provider)
+            announcedLocalFallback = nil
+        } else if modelDownloadTasks[provider] == nil {
+            setLocalModelState(.failed(Self.friendlyMessage(for: LocalModels.ModelError.loadFailed)), for: provider)
+            if announcedLocalFallback != provider {
+                announcedLocalFallback = provider
+                AppNotification.usedOtherLocalModel(selected: provider, used: used)
+            }
+        }
+        return result
     }
 
     private func fail(withMessage message: String) {
         recordingState = .failed(message)
-        Task { @MainActor [weak self] in
+        failureDismissTask?.cancel()
+        failureDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(6))
-            guard let self, case .failed = self.recordingState else { return }
+            guard let self, !Task.isCancelled, case .failed = self.recordingState else { return }
             self.recordingState = .idle
         }
     }
@@ -731,6 +778,9 @@ final class AppState: ObservableObject {
     nonisolated static func friendlyMessage(for error: Error) -> String {
         if let cloudError = error as? any CloudTranscriberError {
             return cloudError.userMessage
+        }
+        if case LocalModels.ModelError.loadFailed = error {
+            return "The transcription model couldn't be loaded"
         }
         let description = String(describing: error)
         if description.localizedCaseInsensitiveContains("invalidAudioData") {

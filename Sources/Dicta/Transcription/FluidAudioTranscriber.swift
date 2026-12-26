@@ -2,11 +2,11 @@ import Foundation
 import FluidAudio
 
 actor FluidAudioTranscriber: LocalTranscriber {
-    /// Kept once it finishes; cleared only when loading fails.
-    private var loadTask: Task<AsrManager, Error>?
+    private static let directory = AsrModels.defaultCacheDirectory(for: .v3)
+    private var manager: AsrManager?
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
-        let manager = try await loadManager()
+        guard let manager else { throw LocalModels.ModelError.loadFailed }
         // The model rejects clips shorter than its minimum duration; pad with
         // trailing silence so quick utterances still transcribe.
         var padded = samples
@@ -19,37 +19,36 @@ actor FluidAudioTranscriber: LocalTranscriber {
         return TranscriptionResult(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    func prepare() async {
-        _ = try? await loadManager()
+    func isModelDownloaded() async -> Bool {
+        AsrModels.modelsExist(at: Self.directory, version: .v3)
     }
 
-    func isModelDownloaded() async -> Bool {
-        AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: .v3), version: .v3)
+    /// `loadLocal` rather than `load`, which downloads again when loading fails
+    /// and would hold up a dictation for minutes.
+    func load() async throws {
+        guard manager == nil else { return }
+        let manager = AsrManager()
+        try await manager.loadModels(try AsrModels.loadLocal(from: Self.directory, version: .v3))
+        self.manager = manager
+    }
+
+    func unload() async {
+        await manager?.cleanup()
+        manager = nil
+    }
+
+    func deleteModelFiles() {
+        ModelHub.clearCache(for: .parakeetV3, directory: MLModelConfigurationUtils.defaultModelsDirectory())
     }
 
     func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws {
-        _ = try await loadManager(progress: progress)
-    }
-
-    private func loadManager(progress: (@Sendable (Double) -> Void)? = nil) async throws -> AsrManager {
-        if let loadTask { return try await loadTask.value }
-        let task = Task<AsrManager, Error> {
-            let models = try await AsrModels.downloadAndLoad(version: .v3) { snapshot in
-                progress?(snapshot.fractionCompleted)
-            }
-            let manager = AsrManager()
-            try await manager.loadModels(models)
-            return manager
-        }
-        loadTask = task
-        do {
-            let manager = try await task.value
-            AppLog.model.info("v3 ASR model ready")
-            return manager
-        } catch {
-            loadTask = nil
-            AppLog.model.error("model load failed: \(String(describing: error), privacy: .public)")
-            throw error
-        }
+        try await ModelHub.download(
+            .parakeetV3,
+            to: MLModelConfigurationUtils.defaultModelsDirectory(),
+            variant: ParakeetEncoderPrecision.int8.rawValue,
+            additionalModelNames: [ModelNames.ASR.vocabularyFile],
+            // FluidAudio reports the download as the first half of the progress.
+            progressHandler: { progress(min(1, $0.fractionCompleted * 2)) }
+        )
     }
 }
