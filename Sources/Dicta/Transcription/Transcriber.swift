@@ -3,6 +3,8 @@ import Foundation
 struct TranscriptionResult: Sendable, Equatable {
     var text: String
     var rawText: String?
+    /// Something about the text the user should know, shown after inserting it.
+    var notice: String?
 }
 
 protocol Transcriber: Sendable {

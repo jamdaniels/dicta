@@ -2,41 +2,36 @@ import Testing
 @testable import Dicta
 
 @Suite struct TranscriptionFallbackPolicyTests {
-    private let policy = TranscriptionFallbackPolicy()
-
-    @Test func transientFailureWithModelDownloadedFallsBack() {
-        #expect(
-            policy.decision(isAuthFailure: false, isLocalModelDownloaded: true)
-                == .fallbackToLocal(surfaceKeyIssue: false)
-        )
+    @Test func failsWithoutALocalModel() {
+        var policy = TranscriptionFallbackPolicy()
+        #expect(policy.decision(for: XAITranscriberError.serverError, from: .xai, isLocalModelDownloaded: false) == .fail)
+        #expect(policy.decision(for: XAITranscriberError.rejectedAPIKey, from: .xai, isLocalModelDownloaded: false) == .fail)
     }
 
-    @Test func authFailureWithModelDownloadedFallsBackAndSurfacesKeyIssue() {
-        #expect(
-            policy.decision(isAuthFailure: true, isLocalModelDownloaded: true)
-                == .fallbackToLocal(surfaceKeyIssue: true)
-        )
+    private static let lastingProblems: [any Error] = [
+        XAITranscriberError.missingAPIKey,
+        XAITranscriberError.rejectedAPIKey,
+        XAITranscriberError.badRequest,
+        OpenRouterTranscriberError.rejectedAPIKey,
+        OpenRouterTranscriberError.badRequest,
+        OpenRouterTranscriberError.insufficientCredits,
+        APIKeyStore.StoreError.invalidStoredData,
+    ]
+
+    @Test(arguments: lastingProblems)
+    func announcesLastingProblemsOnce(error: any Error) {
+        var policy = TranscriptionFallbackPolicy()
+        let first = policy.decision(for: error, from: .xai, isLocalModelDownloaded: true)
+        #expect(first == .fallbackToLocal(notice: AppState.friendlyMessage(for: error)))
+        #expect(policy.decision(for: error, from: .xai, isLocalModelDownloaded: true) == .fallbackToLocal(notice: nil))
+
+        policy.reset(.xai)
+        #expect(policy.decision(for: error, from: .xai, isLocalModelDownloaded: true) == first)
     }
 
-    @Test func transientFailureWithoutModelFails() {
-        #expect(
-            policy.decision(isAuthFailure: false, isLocalModelDownloaded: false) == .fail
-        )
-    }
-
-    @Test func authFailureWithoutModelFails() {
-        #expect(
-            policy.decision(isAuthFailure: true, isLocalModelDownloaded: false) == .fail
-        )
-    }
-
-    @Test func authFailureMapping() {
-        #expect(XAITranscriberError.missingAPIKey.isAuthFailure)
-        #expect(XAITranscriberError.rejectedAPIKey.isAuthFailure)
-        #expect(!XAITranscriberError.rateLimited.isAuthFailure)
-        #expect(!XAITranscriberError.serverError.isAuthFailure)
-        #expect(!XAITranscriberError.emptyTranscript.isAuthFailure)
-        #expect(OpenRouterTranscriberError.insufficientCredits.isAuthFailure)
-        #expect(!OpenRouterTranscriberError.serverError.isAuthFailure)
+    @Test(arguments: [XAITranscriberError.rateLimited, .serverError, .emptyTranscript])
+    func staysQuietAboutTransientProblems(error: XAITranscriberError) {
+        var policy = TranscriptionFallbackPolicy()
+        #expect(policy.decision(for: error, from: .xai, isLocalModelDownloaded: true) == .fallbackToLocal(notice: nil))
     }
 }

@@ -5,7 +5,7 @@ import Testing
 
 @Suite struct HistoryStoreTests {
     @Test func insertFetchAndWordCount() throws {
-        let store = try HistoryStore(inMemory: true)
+        let store = try HistoryStore(inMemoryInsteadOf: nil)
         try store.insert(text: "one two\nthree", durationSec: 1)
         let recent = try store.fetchRecent()
         #expect(recent.count == 1)
@@ -14,7 +14,7 @@ import Testing
     }
 
     @Test func insertFetchAndSearchRawText() throws {
-        let store = try HistoryStore(inMemory: true)
+        let store = try HistoryStore(inMemoryInsteadOf: nil)
         try store.insert(text: "Clean final text", rawText: "raw filler phrase", durationSec: 1)
 
         let recent = try store.fetchRecent()
@@ -25,7 +25,7 @@ import Testing
     }
 
     @Test func pruneRemovesOldRows() throws {
-        let store = try HistoryStore(inMemory: true)
+        let store = try HistoryStore(inMemoryInsteadOf: nil)
         let now = Date()
         try store.insert(text: "old", durationSec: 1, createdAt: now.addingTimeInterval(-31 * 24 * 60 * 60))
         try store.insert(text: "new", durationSec: 1, createdAt: now.addingTimeInterval(-29 * 24 * 60 * 60))
@@ -73,7 +73,7 @@ import Testing
     }
 
     @Test func savedRecordingIsPlayableUntilPruned() throws {
-        let store = try HistoryStore(inMemory: true)
+        let store = try HistoryStore(inMemoryInsteadOf: nil)
         defer { try? FileManager.default.removeItem(at: store.recordingsDirectory) }
         let samples = (0..<32_000).map { Float(sin(Double($0) * 2 * .pi * 440 / 16_000)) * 0.5 }
         let fileName = try RecordingFile.write(samples: samples, to: store.recordingsDirectory)
@@ -89,7 +89,7 @@ import Testing
     }
 
     @Test func overviewStatsAggregatesDaysAndTimeSaved() throws {
-        let store = try HistoryStore(inMemory: true)
+        let store = try HistoryStore(inMemoryInsteadOf: nil)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -107,7 +107,7 @@ import Testing
     }
 
     @Test func loadLatestPagesBackToThatDay() throws {
-        let store = try HistoryStore(inMemory: true)
+        let store = try HistoryStore(inMemoryInsteadOf: nil)
         let calendar = Calendar.current
         let now = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
         let day = calendar.date(byAdding: .day, value: -3, to: now)!
@@ -150,5 +150,39 @@ import Testing
         let corrupt = try FileManager.default.contentsOfDirectory(atPath: dir.path)
             .filter { $0.contains(".corrupt-") }
         #expect(corrupt.isEmpty)
+    }
+
+    @Test func corruptDatabaseIsPrunedLikeTheRest() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("history.sqlite")
+        try Data("not a database".utf8).write(to: url)
+        let store = HistoryStore.openWithRecovery(url: url)
+
+        try store.prune()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).count == 2)
+        try store.prune(now: Date().addingTimeInterval(31 * 24 * 60 * 60))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["history.sqlite"])
+    }
+
+    /// The database can be neither opened nor moved aside.
+    @Test func deleteAllCoversTheDatabaseBehindAnInMemoryStore() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("history.sqlite")
+        try Data("not a database".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        let store = HistoryStore.openWithRecovery(url: url)
+
+        #expect(throws: (any Error).self) { try store.deleteAll() }
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        try store.deleteAll()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
     }
 }

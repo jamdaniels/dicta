@@ -103,7 +103,7 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
             )
         } catch {
             AppLog.transcription.error("xAI cleanup failed: \(String(describing: error), privacy: .public)")
-            return TranscriptionResult(text: text)
+            return TranscriptionResult(text: text, notice: "Cleanup failed, original text used")
         }
     }
 }
@@ -111,14 +111,14 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
 extension XAITranscriberError: CloudTranscriberError {
     init(httpStatus: Int) {
         switch httpStatus {
-        case 400, 404, 413:
-            self = .badRequest
         case 401, 403:
             self = .rejectedAPIKey
         case 429:
             self = .rateLimited
-        case 500...599:
+        case 408, 500...599:
             self = .serverError
+        case 400..<500:
+            self = .badRequest
         default:
             self = .invalidResponse
         }
@@ -145,11 +145,11 @@ extension XAITranscriberError: CloudTranscriberError {
         }
     }
 
-    var isAuthFailure: Bool {
+    var needsUserAction: Bool {
         switch self {
-        case .missingAPIKey, .rejectedAPIKey:
+        case .missingAPIKey, .rejectedAPIKey, .badRequest:
             return true
-        case .rateLimited, .badRequest, .serverError, .network, .invalidResponse, .emptyTranscript:
+        case .rateLimited, .serverError, .network, .invalidResponse, .emptyTranscript:
             return false
         }
     }

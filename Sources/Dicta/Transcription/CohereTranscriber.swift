@@ -32,10 +32,18 @@ actor CohereTranscriber: LocalTranscriber {
             // Same text, about 30% faster past 35 s; a third adds little.
             maxConcurrency: 2
         )
-        if result.cappedWindows > 0 {
-            AppLog.model.error("Cohere output was cut off in \(result.cappedWindows, privacy: .public) window(s)")
+        return Self.result(text: result.text, cappedWindows: result.cappedWindows)
+    }
+
+    /// A capped window lost its end.
+    static func result(text: String, cappedWindows: Int) -> TranscriptionResult {
+        if cappedWindows > 0 {
+            AppLog.model.error("Cohere output was cut off in \(cappedWindows, privacy: .public) window(s)")
         }
-        return TranscriptionResult(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        return TranscriptionResult(
+            text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+            notice: cappedWindows > 0 ? "Some words may be missing" : nil
+        )
     }
 
     func isModelDownloaded() async -> Bool {

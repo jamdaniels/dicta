@@ -195,8 +195,8 @@ private struct SettingsContent: View {
             Toggle("Save dictations", isOn: $state.savesHistory)
                 .tint(Color.dictaLavender)
             LabeledContent {
+                // Always enabled: files can remain on disk while the list is empty.
                 Button("Delete All…", role: .destructive) { confirmsHistoryDeletion = true }
-                    .disabled(history.recent.isEmpty)
             } label: {
                 Text("Saved dictations")
                 if let historyError { ErrorLabel(historyError) }

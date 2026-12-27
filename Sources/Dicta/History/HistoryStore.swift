@@ -40,6 +40,7 @@ final class HistoryStore: ObservableObject {
 
     let recordingsDirectory: URL
     private let databaseURL: URL?
+    private let isInMemory: Bool
     private let dbQueue: DatabaseQueue
     private var loadedLimit = HistoryStore.pageSize
     @Published private(set) var recent: [Transcript] = []
@@ -48,7 +49,8 @@ final class HistoryStore: ObservableObject {
     init(url: URL = AppPaths.historyDatabaseURL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         databaseURL = url
-        recordingsDirectory = url.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
+        isInMemory = false
+        recordingsDirectory = Self.recordingsDirectory(besides: url)
         var configuration = Configuration()
         // Overwrite deleted transcripts instead of leaving them in free space.
         configuration.prepareDatabase { try $0.execute(sql: "PRAGMA secure_delete = ON") }
@@ -56,12 +58,19 @@ final class HistoryStore: ObservableObject {
         try migrator.migrate(dbQueue)
     }
 
-    init(inMemory: Bool) throws {
-        databaseURL = nil
-        recordingsDirectory = FileManager.default.temporaryDirectory
+    /// `url` is the database that couldn't be opened, so that deleting the
+    /// history still covers its files.
+    init(inMemoryInsteadOf url: URL? = nil) throws {
+        databaseURL = url
+        isInMemory = true
+        recordingsDirectory = url.map(Self.recordingsDirectory) ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("Dicta-Recordings-\(UUID().uuidString)", isDirectory: true)
         dbQueue = try DatabaseQueue()
         try migrator.migrate(dbQueue)
+    }
+
+    private static func recordingsDirectory(besides url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
     }
 
     /// Opens the history database, recovering from a corrupt or unopenable file
@@ -80,7 +89,7 @@ final class HistoryStore: ObservableObject {
             AppLog.history.error("fresh history database failed too, falling back to in-memory: \(String(describing: error), privacy: .public)")
         }
         do {
-            return try HistoryStore(inMemory: true)
+            return try HistoryStore(inMemoryInsteadOf: url)
         } catch {
             // In-memory SQLite creation cannot realistically fail; if it does,
             // nothing about the process is trustworthy.
@@ -197,7 +206,7 @@ final class HistoryStore: ObservableObject {
         _ = try dbQueue.write { db in
             try Transcript.filter(Column("createdAt") < cutoff).deleteAll(db)
         }
-        pruneRecordings(before: cutoff)
+        pruneFiles(before: cutoff)
         try loadRecent()
     }
 
@@ -210,22 +219,30 @@ final class HistoryStore: ObservableObject {
         if fileManager.fileExists(atPath: recordingsDirectory.path) {
             try fileManager.removeItem(at: recordingsDirectory)
         }
-        guard let databaseURL else { return }
-        let directory = databaseURL.deletingLastPathComponent()
-        for name in try fileManager.contentsOfDirectory(atPath: directory.path)
-        where name.hasPrefix(databaseURL.lastPathComponent) && name.contains(".corrupt-") {
-            try fileManager.removeItem(at: directory.appendingPathComponent(name))
+        for file in try unusedDatabaseFiles() {
+            try fileManager.removeItem(at: file)
         }
     }
 
+    /// Databases that were moved aside as corrupt, and the one that this
+    /// in-memory store replaces.
+    private func unusedDatabaseFiles() throws -> [URL] {
+        guard let databaseURL else { return [] }
+        let directory = databaseURL.deletingLastPathComponent()
+        return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .filter { $0.hasPrefix(databaseURL.lastPathComponent) && (isInMemory || $0.contains(".corrupt-")) }
+            .map { directory.appendingPathComponent($0) }
+    }
+
     /// Goes by file date rather than by row, so recordings that lost their row
-    /// (e.g. after a database recovery) are cleaned up too.
-    private func pruneRecordings(before cutoff: Date) {
-        let files = (try? FileManager.default.contentsOfDirectory(
+    /// (e.g. after a database recovery) are cleaned up too. A database last
+    /// written before the cutoff holds nothing newer.
+    private func pruneFiles(before cutoff: Date) {
+        let recordings = (try? FileManager.default.contentsOfDirectory(
             at: recordingsDirectory,
             includingPropertiesForKeys: [.contentModificationDateKey]
         )) ?? []
-        for file in files {
+        for file in recordings + ((try? unusedDatabaseFiles()) ?? []) {
             guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                   modified < cutoff else { continue }
             try? FileManager.default.removeItem(at: file)

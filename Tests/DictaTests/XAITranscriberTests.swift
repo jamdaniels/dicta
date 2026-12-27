@@ -141,7 +141,22 @@ import Testing
 
         #expect(result.text == "raw transcript")
         #expect(result.rawText == nil)
+        #expect(result.notice != nil)
         #expect(log.paths == ["/stt", "/chat/completions"])
+    }
+
+    @Test func cutOffCleanupFallsBackToTranscript() async throws {
+        let transcriber = makeTranscriber(XAITranscriptionConfig(cleanupLevel: .light)) { request in
+            let body = request.url?.path == "/chat/completions"
+                ? #"{"choices":[{"message":{"content":"The first"},"finish_reason":"length"}]}"#
+                : #"{"text":"the first and second half"}"#
+            return response(status: 200, body: body, url: request.url)
+        }
+
+        let result = try await transcriber.transcribe(samples: [0, 0.1])
+
+        #expect(result.text == "the first and second half")
+        #expect(result.notice != nil)
     }
 
     @Test func missingAPIKeyFailsBeforeRequest() async {
@@ -158,6 +173,7 @@ import Testing
     @Test(arguments: [
         (401, "rejectedAPIKey"),
         (403, "rejectedAPIKey"),
+        (410, "badRequest"),
         (429, "rateLimited"),
         (500, "serverError")
     ])

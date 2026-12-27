@@ -32,6 +32,7 @@ import Testing
         (402, "insufficientCredits", 1),
         (403, "rejectedAPIKey", 1),
         (404, "badRequest", 1),
+        (410, "badRequest", 1),
         (429, "rateLimited", 2),
         (502, "serverError", 2)
     ])

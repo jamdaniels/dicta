@@ -11,9 +11,10 @@ protocol CloudTranscriberError: Error {
     /// Short explanation shown to the user, without a trailing period.
     var userMessage: String { get }
 
-    /// True for failures the user must fix (key missing or rejected, no
-    /// credits), as opposed to transient network/service problems.
-    var isAuthFailure: Bool { get }
+    /// True for failures that last until the user does something (key missing
+    /// or rejected, no credits, model no longer offered), as opposed to
+    /// transient network/service problems.
+    var needsUserAction: Bool { get }
 
     /// True when sending the same request again may work.
     var isRetryable: Bool { get }

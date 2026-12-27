@@ -3,6 +3,11 @@ import Testing
 @testable import Dicta
 
 @Suite struct LocalModelsTests {
+    @Test func cutOffCohereTextCarriesANotice() {
+        #expect(CohereTranscriber.result(text: " all ", cappedWindows: 0) == TranscriptionResult(text: "all"))
+        #expect(CohereTranscriber.result(text: "part", cappedWindows: 1).notice != nil)
+    }
+
     @Test func neverKeepsBothModelsLoaded() async throws {
         let (models, parakeet, cohere, memory) = make()
         try await withThrowingTaskGroup(of: Void.self) { group in

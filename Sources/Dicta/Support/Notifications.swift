@@ -9,7 +9,7 @@ enum AppNotification {
         )
     }
 
-    static func cloudKeyFailedFellBackToLocal(reason: String) {
+    static func cloudFailedFellBackToLocal(reason: String) {
         post(
             title: "Dicta used the local model",
             body: "\(reason). Dictation used local transcription instead."

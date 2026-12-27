@@ -95,10 +95,10 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
             self = .insufficientCredits
         case 429:
             self = .rateLimited
-        case 400, 404, 413:
-            self = .badRequest
-        case 500...599:
+        case 408, 500...599:
             self = .serverError
+        case 400..<500:
+            self = .badRequest
         default:
             self = .invalidResponse
         }
@@ -127,11 +127,11 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
         }
     }
 
-    var isAuthFailure: Bool {
+    var needsUserAction: Bool {
         switch self {
-        case .missingAPIKey, .rejectedAPIKey, .insufficientCredits:
+        case .missingAPIKey, .rejectedAPIKey, .insufficientCredits, .badRequest:
             return true
-        case .rateLimited, .badRequest, .serverError, .network, .invalidResponse, .emptyTranscript:
+        case .rateLimited, .serverError, .network, .invalidResponse, .emptyTranscript:
             return false
         }
     }

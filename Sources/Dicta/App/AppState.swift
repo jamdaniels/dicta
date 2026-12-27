@@ -98,6 +98,7 @@ final class AppState: ObservableObject {
     private var modelDownloadTasks: [TranscriptionProvider: Task<Void, Error>] = [:]
     /// Set once the user knows the selected local model was replaced.
     private var announcedLocalFallback: TranscriptionProvider?
+    private var fallbackPolicy = TranscriptionFallbackPolicy()
     private var transcriptionTask: Task<Void, Never>?
     private var failureDismissTask: Task<Void, Never>?
     private var micTestTask: Task<Void, Never>?
@@ -115,11 +116,6 @@ final class AppState: ObservableObject {
         self.cohereTranscriber = cohereTranscriber
         localModels = LocalModels([.localParakeet: FluidAudioTranscriber(), .localCohere: cohereTranscriber])
         historyStore = HistoryStore.openWithRecovery()
-        do {
-            try historyStore.prune()
-        } catch {
-            AppLog.history.error("history prune/load failed: \(String(describing: error), privacy: .public)")
-        }
         MicrophoneDevice.onDevicesChanged { [weak self] in
             self?.microphoneSelection = .current()
         }
@@ -127,6 +123,7 @@ final class AppState: ObservableObject {
         migrateLegacyHotkeyIfNeeded()
         configureHotkey()
         configureRecorder()
+        pruneHistory()
         schedulePruning()
     }
 
@@ -274,6 +271,7 @@ final class AppState: ObservableObject {
         do {
             try provider.apiKeyStore?.save(apiKey)
             apiKeyStatus[provider] = APIKeyStatus(isSaved: true)
+            fallbackPolicy.reset(provider)
             refreshSelectedProviderState()
         } catch {
             apiKeyStatus[provider, default: APIKeyStatus()].error = "Could not save API key"
@@ -406,9 +404,17 @@ final class AppState: ObservableObject {
         NSSound.beep()
     }
 
+    private func pruneHistory() {
+        do {
+            try historyStore.prune()
+        } catch {
+            AppLog.history.error("history prune/load failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     private func schedulePruning() {
         Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in try? self?.historyStore.prune() }
+            Task { @MainActor in self?.pruneHistory() }
         }
     }
 
@@ -633,16 +639,24 @@ final class AppState: ObservableObject {
                 let elapsedMs = Int((ContinuousClock.now - started) / .milliseconds(1))
                 AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public) selected=\(source, privacy: .public) ms=\(elapsedMs, privacy: .public)")
                 if !result.text.isEmpty { pasteService.insert(result.text) }
+                // Hiding the pill waits until the notice has been readable.
+                if let notice = result.notice {
+                    pillWindow.showNotice(notice, systemImage: "exclamationmark.triangle.fill")
+                }
                 recordingState = .idle
                 AppLog.transcription.info("transcription succeeded")
                 if savesHistory, !result.text.isEmpty {
                     let audioFileName = await saveRecording(samples)
-                    try? historyStore.insert(
-                        text: result.text,
-                        rawText: result.rawText,
-                        durationSec: duration,
-                        audioFileName: audioFileName
-                    )
+                    do {
+                        try historyStore.insert(
+                            text: result.text,
+                            rawText: result.rawText,
+                            durationSec: duration,
+                            audioFileName: audioFileName
+                        )
+                    } catch {
+                        AppLog.history.error("saving transcript failed: \(String(describing: error), privacy: .public)")
+                    }
                 }
             } catch {
                 guard session == recordingSession else { return }
@@ -708,20 +722,16 @@ final class AppState: ObservableObject {
         makeTranscriber: () throws -> any Transcriber
     ) async throws -> TranscriptionResult {
         do {
-            return try await makeTranscriber().transcribe(samples: samples)
+            let result = try await makeTranscriber().transcribe(samples: samples)
+            fallbackPolicy.reset(provider)
+            return result
         } catch {
             try Task.checkCancellation()
-            let cloudError = error as? any CloudTranscriberError
             let isDownloaded = await localModels.isAnyDownloaded()
-            switch TranscriptionFallbackPolicy().decision(
-                isAuthFailure: cloudError?.isAuthFailure ?? false,
-                isLocalModelDownloaded: isDownloaded
-            ) {
-            case let .fallbackToLocal(surfaceKeyIssue):
+            switch fallbackPolicy.decision(for: error, from: provider, isLocalModelDownloaded: isDownloaded) {
+            case let .fallbackToLocal(notice):
                 AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to a local model: \(String(describing: error), privacy: .public)")
-                if surfaceKeyIssue, let cloudError {
-                    AppNotification.cloudKeyFailedFellBackToLocal(reason: cloudError.userMessage)
-                }
+                if let notice { AppNotification.cloudFailedFellBackToLocal(reason: notice) }
                 await cohereTranscriber.setLanguage(code: cohereLanguageCode)
                 return try await localModels.transcribe(samples, with: .defaultLocal).result
             case .fail:
@@ -772,7 +782,7 @@ final class AppState: ObservableObject {
             let isSaved = try provider.apiKeyStore?.load()?.isEmpty == false
             apiKeyStatus[provider] = APIKeyStatus(isSaved: isSaved)
         } catch {
-            apiKeyStatus[provider] = APIKeyStatus(error: "Could not read saved API key")
+            apiKeyStatus[provider] = APIKeyStatus(error: APIKeyStore.unreadableMessage)
             AppLog.transcription.error("\(provider.displayName, privacy: .public) API key load failed: \(String(describing: error), privacy: .public)")
         }
     }
@@ -791,6 +801,7 @@ final class AppState: ObservableObject {
         if let cloudError = error as? any CloudTranscriberError {
             return cloudError.userMessage
         }
+        if error is APIKeyStore.StoreError { return APIKeyStore.unreadableMessage }
         if case LocalModels.ModelError.loadFailed = error {
             return "The transcription model couldn't be loaded"
         }

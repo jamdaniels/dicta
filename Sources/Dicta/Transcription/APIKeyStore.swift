@@ -10,6 +10,8 @@ struct APIKeyStore: Sendable {
     static let xai = APIKeyStore(service: "com.jamdaniels.dicta.xai")
     static let openRouter = APIKeyStore(service: "com.jamdaniels.dicta.openrouter")
 
+    static let unreadableMessage = "Could not read saved API key"
+
     let service: String
     private let account = "apiKey"
 

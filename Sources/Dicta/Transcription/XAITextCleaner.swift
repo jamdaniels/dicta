@@ -1,6 +1,10 @@
 import Foundation
 
 struct XAITextCleaner: @unchecked Sendable {
+    enum CleanupError: Error {
+        case cutOff
+    }
+
     private struct Message: Encodable {
         let role: String
         let content: String
@@ -29,6 +33,12 @@ struct XAITextCleaner: @unchecked Sendable {
             }
 
             let message: ResponseMessage
+            let finishReason: String?
+
+            enum CodingKeys: String, CodingKey {
+                case message
+                case finishReason = "finish_reason"
+            }
         }
 
         let choices: [Choice]
@@ -46,9 +56,10 @@ struct XAITextCleaner: @unchecked Sendable {
         var request = try Self.makeRequest(apiKey: apiKey, endpoint: endpoint, transcript: transcript, level: level)
         request.timeoutInterval = timeout
         let data = try await CloudTranscription.send(request, session: session, failure: XAITranscriberError.self)
-        let output = try JSONDecoder().decode(ResponseBody.self, from: data)
-            .choices
-            .first?
+        let choice = try JSONDecoder().decode(ResponseBody.self, from: data).choices.first
+        // The end is missing, so the uncleaned transcript is the better one.
+        guard choice?.finishReason != "length" else { throw CleanupError.cutOff }
+        let output = choice?
             .message
             .content?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
