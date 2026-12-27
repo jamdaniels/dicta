@@ -33,7 +33,7 @@ final class RecordingPillWindow {
         present()
     }
 
-    func showMessage(_ message: String, systemImage: String = "mic.slash.fill") {
+    func showMessage(_ message: String, systemImage: String = "exclamationmark.triangle.fill") {
         endNotice()
         let content = PillMessage(text: message, systemImage: systemImage)
         model.showMessage(content, animated: isShown)

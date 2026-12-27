@@ -22,9 +22,13 @@ protocol LocalTranscriber: Transcriber {
     func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws
 }
 
+/// Whether the selected provider can transcribe.
 enum ModelState: Equatable {
     case notDownloaded
-    case downloading(progress: Double?)
+    case missingAPIKey
+    case downloading(progress: Double)
+    /// Starting a download, or loading the model.
+    case preparing
     case ready
     case failed(String)
 }

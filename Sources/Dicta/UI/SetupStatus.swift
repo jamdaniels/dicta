@@ -88,10 +88,10 @@ private struct SetupStatus: ViewModifier {
         case .ready:
             break
         case let .downloading(progress):
-            let message = progress.flatMap { $0 < 1 ? "Downloading the transcription model… \(Int(($0 * 100).rounded()))%" : nil }
-                ?? "Preparing the transcription model…"
-            notices.append(Notice(message: message))
-        case .notDownloaded where !state.transcriptionProvider.isLocal:
+            notices.append(Notice(message: "Downloading the transcription model… \(Int((progress * 100).rounded()))%"))
+        case .preparing:
+            notices.append(Notice(message: "Preparing the transcription model…"))
+        case .missingAPIKey:
             notices.append(Notice(message: "Add an \(state.transcriptionProvider.displayName) API key in Settings.", pane: .transcription))
         case .notDownloaded:
             notices.append(Notice(message: "The transcription model isn't downloaded yet.", pane: .transcription))

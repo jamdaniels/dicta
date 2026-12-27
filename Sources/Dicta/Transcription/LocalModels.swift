@@ -6,6 +6,7 @@ import Foundation
 actor LocalModels {
     enum ModelError: Error {
         case notDownloaded
+        case downloadFailed
         case loadFailed
     }
 

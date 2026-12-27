@@ -125,8 +125,8 @@ private struct SettingsContent: View {
             return state.microphones.isEmpty
         case .transcription:
             switch state.modelState {
-            case .notDownloaded, .failed: return true
-            case .downloading, .ready: return false
+            case .notDownloaded, .missingAPIKey, .failed: return true
+            case .downloading, .preparing, .ready: return false
             }
         case .permissions:
             return !permissions.allGranted
@@ -386,7 +386,8 @@ private struct SettingsContent: View {
     private var modelRow: some View {
         LabeledContent("Status") {
             switch state.modelState {
-            case .notDownloaded:
+            // Only cloud providers need a key, and they have no model row.
+            case .notDownloaded, .missingAPIKey:
                 Button {
                     state.downloadModel()
                 } label: {
@@ -396,22 +397,23 @@ private struct SettingsContent: View {
                 HStack(spacing: 10) {
                     // Always show a spinning indicator so the row keeps moving
                     // even while the download fraction sits flat between large
-                    // model files or during the final load phase (which reports
-                    // no progress) — otherwise the UI looks stuck.
+                    // model files — otherwise the UI looks stuck.
                     ProgressView()
                         .controlSize(.small)
-                    if let progress, progress < 1 {
-                        ProgressView(value: progress)
-                            .progressViewStyle(.linear)
-                            .frame(width: 120)
-                            .animation(.easeInOut, value: progress)
-                        Text(progress, format: .percent.precision(.fractionLength(0)))
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(progress == nil ? "Preparing…" : "Finishing setup…")
-                            .foregroundStyle(.secondary)
-                    }
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .frame(width: 120)
+                        .animation(.easeInOut, value: progress)
+                    Text(progress, format: .percent.precision(.fractionLength(0)))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            case .preparing:
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Preparing…")
+                        .foregroundStyle(.secondary)
                 }
             case .ready:
                 Label("Ready", systemImage: "checkmark.circle.fill")

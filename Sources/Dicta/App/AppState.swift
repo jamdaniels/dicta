@@ -23,6 +23,12 @@ final class AppState: ObservableObject {
     struct APIKeyStatus: Equatable {
         var isSaved = false
         var error: String?
+
+        /// An unreadable key is not a missing one.
+        var modelState: ModelState {
+            if isSaved { return .ready }
+            return error.map(ModelState.failed) ?? .missingAPIKey
+        }
     }
 
     /// The pill always mirrors this state.
@@ -212,7 +218,7 @@ final class AppState: ObservableObject {
     private func prepareLocalModel(_ provider: TranscriptionProvider) async {
         let isDownloaded = await localModels.isDownloaded(provider)
         let isDownloading = modelDownloadTasks[provider] != nil
-        setLocalModelState(isDownloaded || isDownloading ? .downloading(progress: nil) : .notDownloaded, for: provider)
+        setLocalModelState(isDownloaded || isDownloading ? .preparing : .notDownloaded, for: provider)
         guard isDownloaded, !isDownloading else { return }
         do {
             try await loadIfSelected(provider)
@@ -235,7 +241,7 @@ final class AppState: ObservableObject {
     @discardableResult
     private func startLocalModelDownload(_ provider: TranscriptionProvider) -> Task<Void, Error> {
         if let task = modelDownloadTasks[provider] { return task }
-        setLocalModelState(.downloading(progress: nil), for: provider)
+        setLocalModelState(.preparing, for: provider)
         let task = Task {
             defer { modelDownloadTasks[provider] = nil }
             do {
@@ -243,6 +249,7 @@ final class AppState: ObservableObject {
                 setLocalModelState(.ready, for: provider)
             } catch {
                 AppLog.model.error("model download failed: \(String(describing: error), privacy: .public)")
+                let error = error as? LocalModels.ModelError ?? .downloadFailed
                 setLocalModelState(.failed(Self.friendlyMessage(for: error)), for: provider)
                 throw error
             }
@@ -260,8 +267,13 @@ final class AppState: ObservableObject {
         }
         try await localModels.download(provider) { [weak self] fraction in
             Task { @MainActor in
-                guard let self, case .downloading = self.modelState else { return }
-                self.setLocalModelState(.downloading(progress: fraction), for: provider)
+                guard let self else { return }
+                switch self.modelState {
+                case .preparing, .downloading:
+                    self.setLocalModelState(fraction < 1 ? .downloading(progress: fraction) : .preparing, for: provider)
+                case .notDownloaded, .missingAPIKey, .ready, .failed:
+                    break
+                }
             }
         }
         try await loadIfSelected(provider)
@@ -758,7 +770,10 @@ final class AppState: ObservableObject {
             setLocalModelState(.ready, for: provider)
             announcedLocalFallback = nil
         } else if modelDownloadTasks[provider] == nil {
-            setLocalModelState(.failed(Self.friendlyMessage(for: LocalModels.ModelError.loadFailed)), for: provider)
+            // Otherwise the download failed, which is already shown.
+            if await localModels.isDownloaded(provider) {
+                setLocalModelState(.failed(Self.friendlyMessage(for: LocalModels.ModelError.loadFailed)), for: provider)
+            }
             if announcedLocalFallback != provider {
                 announcedLocalFallback = provider
                 AppNotification.usedOtherLocalModel(selected: provider, used: used)
@@ -793,7 +808,7 @@ final class AppState: ObservableObject {
             Task { [weak self] in await self?.prepareLocalModel(provider) }
         } else {
             refreshAPIKeyStatus(for: provider)
-            modelState = apiKeyStatus[provider]?.isSaved == true ? .ready : .notDownloaded
+            modelState = (apiKeyStatus[provider] ?? APIKeyStatus()).modelState
         }
     }
 
@@ -802,15 +817,15 @@ final class AppState: ObservableObject {
             return cloudError.userMessage
         }
         if error is APIKeyStore.StoreError { return APIKeyStore.unreadableMessage }
-        if case LocalModels.ModelError.loadFailed = error {
-            return "The transcription model couldn't be loaded"
+        if let modelError = error as? LocalModels.ModelError {
+            switch modelError {
+            case .loadFailed: return "The transcription model couldn't be loaded"
+            case .notDownloaded, .downloadFailed: return "Model download failed — check your connection"
+            }
         }
         let description = String(describing: error)
         if description.localizedCaseInsensitiveContains("invalidAudioData") {
             return "Recording was too short to transcribe"
-        }
-        if description.localizedCaseInsensitiveContains("download") || (error as NSError).domain == NSURLErrorDomain {
-            return "Model download failed — check your connection"
         }
         return "Transcription failed"
     }
