@@ -2,7 +2,7 @@ import Foundation
 import FluidAudio
 
 actor FluidAudioTranscriber: LocalTranscriber {
-    private static let directory = AsrModels.defaultCacheDirectory(for: .v3)
+    private static let files = ModelFiles.parakeet
     private var manager: AsrManager?
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
@@ -20,15 +20,16 @@ actor FluidAudioTranscriber: LocalTranscriber {
     }
 
     func isModelDownloaded() async -> Bool {
-        AsrModels.modelsExist(at: Self.directory, version: .v3)
+        Self.files.exist(in: Self.files.directory)
     }
 
     /// `loadLocal` rather than `load`, which downloads again when loading fails
     /// and would hold up a dictation for minutes.
     func load() async throws {
         guard manager == nil else { return }
+        try Self.files.verify(in: Self.files.directory)
         let manager = AsrManager()
-        try await manager.loadModels(try AsrModels.loadLocal(from: Self.directory, version: .v3))
+        try await manager.loadModels(try AsrModels.loadLocal(from: Self.files.directory, version: .v3))
         self.manager = manager
     }
 
@@ -38,17 +39,14 @@ actor FluidAudioTranscriber: LocalTranscriber {
     }
 
     func deleteModelFiles() {
-        ModelHub.clearCache(for: .parakeetV3, directory: MLModelConfigurationUtils.defaultModelsDirectory())
+        Self.files.delete()
     }
 
     func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await ModelHub.download(
-            .parakeetV3,
-            to: MLModelConfigurationUtils.defaultModelsDirectory(),
+        try await Self.files.download(
             variant: ParakeetEncoderPrecision.int8.rawValue,
-            additionalModelNames: [ModelNames.ASR.vocabularyFile],
-            // FluidAudio reports the download as the first half of the progress.
-            progressHandler: { progress(min(1, $0.fractionCompleted * 2)) }
+            additionalNames: [ModelNames.ASR.vocabularyFile],
+            progress: progress
         )
     }
 }

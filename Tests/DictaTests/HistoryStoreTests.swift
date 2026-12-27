@@ -53,6 +53,25 @@ import Testing
         #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
     }
 
+    @Test func deleteAllLeavesNoTranscriptsRecordingsOrCorruptCopies() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("history.sqlite")
+        try Data("not a database".utf8).write(to: url)
+        let store = HistoryStore.openWithRecovery(url: url)
+        let fileName = try RecordingFile.write(samples: Array(repeating: 0.1, count: 16_000), to: store.recordingsDirectory)
+        try store.insert(text: "secretmarker", durationSec: 1, audioFileName: fileName)
+
+        try store.deleteAll()
+
+        #expect(store.recent.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["history.sqlite"])
+        #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
+        try store.insert(text: "new", durationSec: 1)
+        #expect(store.recent.map(\.text) == ["new"])
+    }
+
     @Test func savedRecordingIsPlayableUntilPruned() throws {
         let store = try HistoryStore(inMemory: true)
         defer { try? FileManager.default.removeItem(at: store.recordingsDirectory) }

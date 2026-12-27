@@ -6,16 +6,7 @@ actor CohereTranscriber: LocalTranscriber {
     /// Languages the model supports, by ISO-639-1 code.
     static let languages = CohereAsrConfig.Language.allCases.map { (code: $0.rawValue, name: $0.englishName) }
 
-    private static let repo = CohereAsrConfig.Model.transcribe2Nano.repo
-    /// "base" leaves out the word timestamp files, which dictation doesn't need.
-    private static let variant = "base"
-    private static let requiredFiles = ModelNames.CohereTranscribe.requiredModelsNanoWithWordTimestamps.subtracting([
-        ModelNames.CohereTranscribe.alignmentHeadCompiledFile,
-        ModelNames.CohereTranscribe.alignmentTokenizer,
-    ])
-    private static var modelDirectory: URL {
-        MLModelConfigurationUtils.defaultModelsDirectory(for: repo)
-    }
+    private static let files = ModelFiles.cohere
 
     private let pipeline = CoherePipeline()
     private var language: CohereAsrConfig.Language?
@@ -48,24 +39,17 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     func isModelDownloaded() async -> Bool {
-        // FluidAudio only gives a file its final name once it is complete, but
-        // an interrupted download can leave a partly filled bundle.
-        let paths = Self.requiredFiles.flatMap { file in
-            file.hasSuffix(".mlmodelc")
-                ? ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(file)/\($0)" }
-                : [file]
-        }
-        return paths.allSatisfy {
-            FileManager.default.fileExists(atPath: Self.modelDirectory.appendingPathComponent($0).path)
-        }
+        Self.files.exist(in: Self.files.directory)
     }
 
     func load() async throws {
         guard models == nil else { return }
+        let directory = Self.files.directory
+        try Self.files.verify(in: directory)
         models = try await CoherePipeline.loadModels(
-            encoderDir: Self.modelDirectory,
-            decoderDir: Self.modelDirectory,
-            vocabDir: Self.modelDirectory,
+            encoderDir: directory,
+            decoderDir: directory,
+            vocabDir: directory,
             model: .transcribe2Nano,
             wordTimestamps: false
         )
@@ -76,16 +60,11 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     func deleteModelFiles() {
-        ModelHub.clearCache(for: Self.repo, directory: MLModelConfigurationUtils.defaultModelsDirectory())
+        Self.files.delete()
     }
 
     func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await ModelHub.download(
-            Self.repo,
-            to: MLModelConfigurationUtils.defaultModelsDirectory(),
-            variant: Self.variant,
-            // FluidAudio reports the download as the first half of the progress.
-            progressHandler: { progress(min(1, $0.fractionCompleted * 2)) }
-        )
+        // "base" leaves out the word timestamp files, which dictation doesn't need.
+        try await Self.files.download(variant: "base", progress: progress)
     }
 }

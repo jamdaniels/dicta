@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds, signs, notarizes and packages dist/Dicta.dmg. Publishes nothing.
 #
-# Uses the notarization credentials stored in the keychain for Bean. They belong
-# to the Apple account, not to one app. To store them again:
-#   xcrun notarytool store-credentials bean-notary --apple-id <apple-id> --team-id <team-id>
+# Needs a Developer ID Application certificate, and notarization credentials
+# stored once in the keychain, under this name or the one in NOTARY_PROFILE:
+#   xcrun notarytool store-credentials dicta-notary --apple-id <apple-id> --team-id <team-id>
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-PROFILE="${NOTARY_PROFILE:-bean-notary}"
+PROFILE="${NOTARY_PROFILE:-dicta-notary}"
 IDENTITY="${CODESIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"' || true)}"
 if [ -z "$IDENTITY" ]; then

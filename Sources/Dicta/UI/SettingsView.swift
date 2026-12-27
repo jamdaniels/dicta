@@ -4,6 +4,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case dictation = "Dictation"
     case audio = "Audio"
     case transcription = "Transcription"
+    case history = "History"
     case permissions = "Permissions"
 
     var id: String { rawValue }
@@ -13,6 +14,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .dictation: return "keyboard"
         case .audio: return "mic"
         case .transcription: return "waveform"
+        case .history: return "clock"
         case .permissions: return "checkmark.shield"
         }
     }
@@ -22,13 +24,16 @@ struct SettingsView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        SettingsContent(state: state, permissions: state.permissions)
+        SettingsContent(state: state, permissions: state.permissions, history: state.historyStore)
     }
 }
 
 private struct SettingsContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
+    @ObservedObject var history: HistoryStore
+    @State private var confirmsHistoryDeletion = false
+    @State private var historyError: String?
     @State private var showingAPIKeySheet = false
 
     var body: some View {
@@ -41,6 +46,7 @@ private struct SettingsContent: View {
                     case .dictation: dictationSection
                     case .audio: audioSection
                     case .transcription: transcriptionSection
+                    case .history: historySection
                     case .permissions: permissionsSection
                     }
                 }
@@ -104,6 +110,8 @@ private struct SettingsContent: View {
             return state.microphones.first { $0.uid == state.activeMicrophoneUID }?.name ?? "No microphone"
         case .transcription:
             return state.transcriptionProvider.displayName
+        case .history:
+            return state.savesHistory ? "Last \(HistoryStore.retentionDays) days" : "Off"
         case .permissions:
             return permissions.allGranted ? "All granted" : "\(permissions.missingCount) missing"
         }
@@ -111,7 +119,7 @@ private struct SettingsContent: View {
 
     private func needsAttention(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .dictation:
+        case .dictation, .history:
             return false
         case .audio:
             return state.microphones.isEmpty
@@ -179,6 +187,40 @@ private struct SettingsContent: View {
                     .accessibilityLabel("Play sound")
                 }
             }
+        }
+    }
+
+    private var historySection: some View {
+        Section {
+            Toggle("Save dictations", isOn: $state.savesHistory)
+                .tint(Color.dictaLavender)
+            LabeledContent {
+                Button("Delete All…", role: .destructive) { confirmsHistoryDeletion = true }
+                    .disabled(history.recent.isEmpty)
+            } label: {
+                Text("Saved dictations")
+                if let historyError { ErrorLabel(historyError) }
+            }
+            .confirmationDialog("Delete all saved dictations?", isPresented: $confirmsHistoryDeletion) {
+                Button("Delete All", role: .destructive) {
+                    do {
+                        historyError = nil
+                        try state.deleteHistory()
+                    } catch {
+                        historyError = "Couldn't delete everything"
+                        AppLog.history.error("deleting history failed: \(String(describing: error), privacy: .public)")
+                    }
+                }
+            } message: {
+                Text("This deletes all transcripts and recordings, and resets the Overview. You can't undo this.")
+            }
+        } header: {
+            Text("History")
+        } footer: {
+            Text(state.savesHistory
+                ? "Transcripts and recordings stay on this Mac, unencrypted, and are deleted after \(HistoryStore.retentionDays) days."
+                : "New dictations aren't saved. Those already saved are deleted after \(HistoryStore.retentionDays) days.")
+                .foregroundStyle(.secondary)
         }
     }
 

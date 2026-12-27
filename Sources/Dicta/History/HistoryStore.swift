@@ -39,6 +39,7 @@ final class HistoryStore: ObservableObject {
     static let pageSize = 25
 
     let recordingsDirectory: URL
+    private let databaseURL: URL?
     private let dbQueue: DatabaseQueue
     private var loadedLimit = HistoryStore.pageSize
     @Published private(set) var recent: [Transcript] = []
@@ -46,16 +47,17 @@ final class HistoryStore: ObservableObject {
 
     init(url: URL = AppPaths.historyDatabaseURL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        databaseURL = url
         recordingsDirectory = url.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
         var configuration = Configuration()
         // Overwrite deleted transcripts instead of leaving them in free space.
         configuration.prepareDatabase { try $0.execute(sql: "PRAGMA secure_delete = ON") }
         dbQueue = try DatabaseQueue(path: url.path, configuration: configuration)
         try migrator.migrate(dbQueue)
-        try eraseOldRemnants()
     }
 
     init(inMemory: Bool) throws {
+        databaseURL = nil
         recordingsDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("Dicta-Recordings-\(UUID().uuidString)", isDirectory: true)
         dbQueue = try DatabaseQueue()
@@ -96,15 +98,6 @@ final class HistoryStore: ObservableObject {
                 atPath: candidate,
                 toPath: candidate + suffix
             )
-        }
-    }
-
-    /// Once, for transcripts deleted before `secure_delete` was on. Not a
-    /// migration because those run in a transaction, where VACUUM can't.
-    private func eraseOldRemnants() throws {
-        try dbQueue.writeWithoutTransaction { db in
-            guard try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 else { return }
-            try db.execute(sql: "VACUUM; PRAGMA user_version = 1")
         }
     }
 
@@ -206,6 +199,23 @@ final class HistoryStore: ObservableObject {
         }
         pruneRecordings(before: cutoff)
         try loadRecent()
+    }
+
+    /// Everything, including databases that were moved aside as corrupt.
+    func deleteAll() throws {
+        _ = try dbQueue.write { db in try Transcript.deleteAll(db) }
+        loadedLimit = Self.pageSize
+        try loadRecent()
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: recordingsDirectory.path) {
+            try fileManager.removeItem(at: recordingsDirectory)
+        }
+        guard let databaseURL else { return }
+        let directory = databaseURL.deletingLastPathComponent()
+        for name in try fileManager.contentsOfDirectory(atPath: directory.path)
+        where name.hasPrefix(databaseURL.lastPathComponent) && name.contains(".corrupt-") {
+            try fileManager.removeItem(at: directory.appendingPathComponent(name))
+        }
     }
 
     /// Goes by file date rather than by row, so recordings that lost their row

@@ -1,6 +1,6 @@
 # Dicta
 
-Dicta is a local-first macOS menu-bar dictation app. Press the configured hotkey, speak, and Dicta transcribes locally with FluidAudio's v3 Parakeet model, then inserts the text at the current cursor.
+Dicta is a local-first macOS menu-bar dictation app. Press the configured hotkey, speak, and Dicta transcribes locally with a model run by FluidAudio, then inserts the text at the current cursor.
 
 ## Build and Run
 
@@ -32,8 +32,14 @@ Don't use `AVAudioEngine` (or `AVCaptureSession`) to record the microphone, even
 
 ## Local Model
 
-The first transcription downloads `FluidInference/parakeet-tdt-0.6b-v3-coreml` through FluidAudio. After the model is cached, transcription runs locally.
+The first transcription downloads Cohere Transcribe 2 Nano (`FluidInference/cohere-transcribe-2.0-nano-coreml`), the default, through FluidAudio. After that, transcription runs locally. Parakeet (`FluidInference/parakeet-tdt-0.6b-v3-coreml`) is the second local model. Only one of them is in memory at a time.
 
-Cohere Transcribe 2 Nano (`FluidInference/cohere-transcribe-2.0-nano-coreml`) is an optional second local model, also run through FluidAudio on Core ML.
+`ModelFiles` pins the version of each model and the SHA-256 of every file, and Dicta refuses to load anything else. To move to a newer version, change the revision and checksums together. Check this when updating FluidAudio too, because it may ask for other files.
+
+FluidAudio is used with `traits: []`, which leaves out its text-to-speech files, some of them GPL. Keep it that way. After changing traits, delete `.build` if linking fails.
+
+## Licenses
+
+`Resources/ThirdPartyNotices.txt` ships in the app and is shown in About Dicta. Update it when dependencies or models change.
 
 xAI and OpenRouter are optional cloud providers. They need an API key (stored in the Keychain) and send recordings off the Mac.

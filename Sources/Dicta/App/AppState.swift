@@ -60,7 +60,9 @@ final class AppState: ObservableObject {
     @Published private var microphoneSelection = MicrophoneSelectionPolicy(devices: [], defaultDevice: nil)
     @AppStorage("playStartSound") var playStartSound: Bool = true
     @AppStorage("recordingCue") var recordingCue: RecordingCue = .defaultCue
-    @AppStorage("transcriptionProvider") var transcriptionProvider: TranscriptionProvider = .localParakeet {
+    /// Keeps the transcript and recording of each dictation.
+    @AppStorage("savesHistory") var savesHistory: Bool = true
+    @AppStorage("transcriptionProvider") var transcriptionProvider: TranscriptionProvider = .defaultLocal {
         didSet { refreshSelectedProviderState() }
     }
     /// ISO-639-1 code; empty means automatic detection.
@@ -108,6 +110,7 @@ final class AppState: ObservableObject {
     private var screenFrames = NSScreen.screens.map(\.frame)
 
     init() {
+        ModelFiles.pinVersions()
         let cohereTranscriber = CohereTranscriber()
         self.cohereTranscriber = cohereTranscriber
         localModels = LocalModels([.localParakeet: FluidAudioTranscriber(), .localCohere: cohereTranscriber])
@@ -335,6 +338,13 @@ final class AppState: ObservableObject {
 
     func refreshMicrophoneSelection() {
         microphoneSelection = .current()
+    }
+
+    func deleteHistory() throws {
+        recordingPlayer.stop()
+        selectedTranscriptID = nil
+        try historyStore.deleteAll()
+        AppLog.history.info("history deleted")
     }
 
     func cancelRecording() {
@@ -625,7 +635,7 @@ final class AppState: ObservableObject {
                 if !result.text.isEmpty { pasteService.insert(result.text) }
                 recordingState = .idle
                 AppLog.transcription.info("transcription succeeded")
-                if !result.text.isEmpty {
+                if savesHistory, !result.text.isEmpty {
                     let audioFileName = await saveRecording(samples)
                     try? historyStore.insert(
                         text: result.text,
@@ -665,7 +675,6 @@ final class AppState: ObservableObject {
         case .localParakeet:
             return try await transcribeLocally(.localParakeet, samples: samples)
         case .localCohere:
-            await cohereTranscriber.setLanguage(code: cohereLanguageCode)
             return try await transcribeLocally(.localCohere, samples: samples)
         case .xai:
             return try await transcribeInCloud(.xai, samples: samples) {
@@ -691,7 +700,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Falls back to Parakeet when the cloud fails, including when `makeTranscriber`
+    /// Falls back to a local model when the cloud fails, including when `makeTranscriber`
     /// can't read the API key.
     private func transcribeInCloud(
         _ provider: TranscriptionProvider,
@@ -703,17 +712,18 @@ final class AppState: ObservableObject {
         } catch {
             try Task.checkCancellation()
             let cloudError = error as? any CloudTranscriberError
-            let isDownloaded = await localModels.isDownloaded(.localParakeet)
+            let isDownloaded = await localModels.isAnyDownloaded()
             switch TranscriptionFallbackPolicy().decision(
                 isAuthFailure: cloudError?.isAuthFailure ?? false,
                 isLocalModelDownloaded: isDownloaded
             ) {
             case let .fallbackToLocal(surfaceKeyIssue):
-                AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to local Parakeet: \(String(describing: error), privacy: .public)")
+                AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to a local model: \(String(describing: error), privacy: .public)")
                 if surfaceKeyIssue, let cloudError {
                     AppNotification.cloudKeyFailedFellBackToLocal(reason: cloudError.userMessage)
                 }
-                return try await localModels.transcribe(samples, with: .localParakeet).result
+                await cohereTranscriber.setLanguage(code: cohereLanguageCode)
+                return try await localModels.transcribe(samples, with: .defaultLocal).result
             case .fail:
                 AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
                 throw error
@@ -731,6 +741,8 @@ final class AppState: ObservableObject {
             let download = startLocalModelDownload(provider)
             if await !localModels.isAnyDownloaded() { try await download.value }
         }
+        // Cohere may also step in for Parakeet.
+        await cohereTranscriber.setLanguage(code: cohereLanguageCode)
         let (result, used) = try await localModels.transcribe(samples, with: provider)
         if used == provider {
             setLocalModelState(.ready, for: provider)

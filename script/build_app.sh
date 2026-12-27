@@ -35,6 +35,7 @@ chmod +x "$APP_BINARY"
 cp "$ROOT_DIR/Resources/Info.plist" "$INFO_PLIST"
 cp "$ROOT_DIR/Resources/Dicta.icns" "$APP_RESOURCES/"
 cp "$ROOT_DIR"/Resources/cue-*.wav "$APP_RESOURCES/"
+cp "$ROOT_DIR/Resources/ThirdPartyNotices.txt" "$APP_RESOURCES/"
 
 # Compile the asset catalog (app accent color, referenced by NSAccentColorName)
 # into Contents/Resources/Assets.car. actool ships with Xcode, not the Command
@@ -51,8 +52,8 @@ if ! DEVELOPER_DIR="$ACTOOL_DEVELOPER_DIR" xcrun actool "$ROOT_DIR/Resources/Ass
   echo "warning: actool failed; app accent color will fall back to the system default" >&2
 fi
 
-RESOURCE_BUNDLE_DIR="$(dirname "$BUILD_BINARY")"
-find "$RESOURCE_BUNDLE_DIR" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$APP_RESOURCES/" \;
+# By name, because .build can still hold bundles of packages no longer used.
+cp -R "$(dirname "$BUILD_BINARY")/GRDB_GRDB.bundle" "$APP_RESOURCES/"
 
 # Sign with a stable identity when available so TCC permissions (microphone,
 # accessibility, input monitoring) survive rebuilds. Ad-hoc signatures get a

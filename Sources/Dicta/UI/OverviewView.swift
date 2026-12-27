@@ -23,6 +23,11 @@ private struct OverviewContent: View {
                     }
                 }
                 modelNotice
+                if !state.savesHistory {
+                    NoticeCard(message: "New dictations aren't saved or counted here.", systemImage: "clock.badge.xmark", tint: .secondary) {
+                        state.openSettings(.history)
+                    }
+                }
 
                 HStack(spacing: 14) {
                     todayTile

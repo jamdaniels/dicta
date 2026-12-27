@@ -6,11 +6,9 @@
 
 <p align="center">A menu bar app that types what you say, in any Mac app.</p>
 
-<!-- Screenshot goes here, saved as assets/screenshot.jpg. Use made-up dictations only.
 <p align="center">
-  <img src="assets/screenshot.jpg" width="640" alt="Dicta's Overview, with words today, a 30-day heat map and time saved">
+  <img src="assets/screenshot.png" width="640" alt="Dicta's Overview, with words today, a 30-day heat map and time saved">
 </p>
--->
 
 ## Usage
 
@@ -25,15 +23,18 @@ Dicta transcribes on your Mac by default. You can switch in **Settings > Transcr
 
 | Option | Where it runs | What it needs |
 | --- | --- | --- |
-| Parakeet (default) | On your Mac | A one-time download |
-| Cohere Transcribe 2 Nano | On your Mac | A one-time download |
+| Cohere Transcribe 2 Nano (default) | On your Mac | A one-time download (455 MB) |
+| Parakeet | On your Mac | A one-time download (485 MB) |
 | xAI | Cloud | Your own API key |
 | OpenRouter | Cloud | Your own API key |
 
+Cohere supports 14 languages and starts with English; choose yours or **Automatic** in the same place. Parakeet detects 25 European languages by itself.
+
 ## Good to know
 
-- With Parakeet or Cohere, your audio stays on your Mac. With xAI or OpenRouter, each recording is sent to that service. xAI's optional **Cleanup** also sends it the text.
-- Dicta keeps transcripts and recordings on your Mac for 30 days, then deletes them. They aren't encrypted by Dicta, and there is no setting to turn this off yet.
+- With Cohere or Parakeet, your audio stays on your Mac. With xAI or OpenRouter, each recording is sent to that service. xAI's optional **Cleanup** sends it the transcript in a second request.
+- Dicta keeps transcripts and recordings on your Mac for 30 days, then deletes them. They aren't encrypted by Dicta. You can turn this off or delete everything in **Settings > History**.
+- Dicta downloads fixed versions of the models and checks every file before using it.
 - API keys are stored in your macOS Keychain.
 - No tracking. Dicta goes online only to download a model or to use a cloud service you chose.
 - A dictation can be up to 5 minutes long.
@@ -41,15 +42,11 @@ Dicta transcribes on your Mac by default. You can switch in **Settings > Transcr
 
 ## Install
 
-Requires a Mac with Apple silicon, macOS 14 or later, and the full Xcode 26 or later, not just the Command Line Tools. There is no ready-made download yet, so you build Dicta yourself.
+Requires a Mac with Apple silicon and macOS 14 or later.
 
-```sh
-git clone https://github.com/jamdaniels/dicta.git
-cd dicta
-./script/install.sh
-```
+The first release isn't out yet. Once it is, download `Dicta.dmg` from this repository's Releases, open it and drag Dicta to Applications. Until then, [build it yourself](#build-it-yourself).
 
-This builds Dicta, installs it in Applications and opens it. Then:
+When you open Dicta for the first time:
 
 1. Allow the three permissions Dicta asks for:
    - **Microphone** to record your voice
@@ -57,7 +54,17 @@ This builds Dicta, installs it in Applications and opens it. Then:
    - **Accessibility** to insert the text
 2. In **Settings > Transcription**, click **Download Model**.
 
-To update, run `git pull` and then `./script/install.sh` again. Without a signing certificate, macOS may ask for the permissions again after each update.
+### Build it yourself
+
+This is optional and needs the full Xcode 26 or later, not just the Command Line Tools.
+
+```sh
+git clone https://github.com/jamdaniels/dicta.git
+cd dicta
+./script/install.sh
+```
+
+This builds Dicta, installs it in Applications and opens it. To update, run `git pull` and then `./script/install.sh` again. Without a signing certificate, macOS may ask for the permissions again after each update.
 
 ## Uninstall
 
@@ -74,7 +81,7 @@ Bug reports are welcome. Please open an issue before a pull request, and leave p
 
 ## License
 
-[MIT](LICENSE). The transcription models are downloaded separately and have their own licenses:
+[MIT](LICENSE). The licenses of everything Dicta includes are in [ThirdPartyNotices.txt](Resources/ThirdPartyNotices.txt), and in the app under **Dicta > About Dicta**. The transcription models are downloaded separately and have their own licenses:
 
-- [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [converted to Core ML](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) by FluidInference
 - [Cohere Transcribe 2 Nano](https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml) by Cohere, Apache 2.0, converted to Core ML by FluidInference
+- [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [converted to Core ML](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) by FluidInference

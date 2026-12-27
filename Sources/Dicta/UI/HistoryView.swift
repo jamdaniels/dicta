@@ -4,7 +4,12 @@ struct HistoryView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        HistoryBrowser(store: state.historyStore, player: state.recordingPlayer, selection: $state.selectedTranscriptID)
+        HistoryBrowser(
+            store: state.historyStore,
+            player: state.recordingPlayer,
+            savesHistory: state.savesHistory,
+            selection: $state.selectedTranscriptID
+        )
     }
 }
 
@@ -12,6 +17,7 @@ struct HistoryView: View {
 private struct HistoryBrowser: View {
     @ObservedObject var store: HistoryStore
     let player: RecordingPlayer
+    let savesHistory: Bool
     @Binding var selection: Int64?
     @State private var searchText = ""
     @State private var searchResults: [Transcript] = []
@@ -36,7 +42,9 @@ private struct HistoryBrowser: View {
                     ContentUnavailableView(
                         "No History",
                         systemImage: "text.bubble",
-                        description: Text("Completed dictations will appear here.")
+                        description: Text(savesHistory
+                            ? "Completed dictations will appear here."
+                            : "Saving is turned off in Settings.")
                     )
                 }
             } else {

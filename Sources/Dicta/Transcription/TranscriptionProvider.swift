@@ -1,10 +1,12 @@
 import Foundation
 
 enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
-    case localParakeet
     case localCohere
+    case localParakeet
     case xai
     case openRouter
+
+    static let defaultLocal = TranscriptionProvider.localCohere
 
     var id: String { rawValue }
 
@@ -56,7 +58,7 @@ enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
         case .localCohere:
             return "Cohere Transcribe 2 Nano runs locally after a one-time download. Audio stays on this Mac."
         case .xai:
-            return "xAI sends each completed recording to the xAI Speech to Text API for transcription and formatting."
+            return "xAI receives each completed recording for transcription. With Cleanup on, a second request sends it the transcript."
         case .openRouter:
             return "OpenRouter sends each completed recording to the selected model's provider."
         }

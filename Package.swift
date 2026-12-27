@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -10,7 +10,9 @@ let package = Package(
         .executable(name: "Dicta", targets: ["Dicta"])
     ],
     dependencies: [
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.8"),
+        // Without traits, FluidAudio leaves out text-to-speech, whose word lists
+        // are partly GPL, speaker detection and text normalization.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.8", traits: []),
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "6.29.3")
     ],
     targets: [
@@ -28,5 +30,6 @@ let package = Package(
             name: "DictaTests",
             dependencies: ["Dicta"]
         )
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )

@@ -42,6 +42,9 @@ struct DictaApp: App {
         .defaultSize(width: 680, height: 600)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appInfo) {
+                Button("About Dicta") { AboutPanel.show() }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { state.openMainWindow(at: .settings) }
                     .keyboardShortcut(",")
