@@ -2,13 +2,6 @@ import Foundation
 import UserNotifications
 
 enum AppNotification {
-    static func secureInputBlockedInsertion() {
-        post(
-            title: "Dicta copied the transcript",
-            body: "Secure input blocked automatic insertion. The transcript is on your clipboard."
-        )
-    }
-
     static func cloudFailedFellBackToLocal(reason: String) {
         post(
             title: "Dicta used the local model",
@@ -31,7 +24,10 @@ enum AppNotification {
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         Task {
             let center = UNUserNotificationCenter.current()
-            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
+                AppLog.app.notice("notification not allowed: \(title, privacy: .public)")
+                return
+            }
             try? await center.add(request)
         }
     }

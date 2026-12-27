@@ -34,6 +34,14 @@ import Testing
         #expect(PasteboardSnapshot.capture(from: pasteboard).isConcealed)
     }
 
+    @Test func reportsTextThatWasOnlyCopied() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let service = PasteService(pasteboard: pasteboard, isSecureInputEnabled: { true })
+        #expect(!service.insert("hello"))
+        #expect(pasteboard.string(forType: .string) == "hello")
+    }
+
     @Test func findsTheVKeyOfTheLayout() throws {
         #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.US")) == UInt16(kVK_ANSI_V))
         #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.Dvorak")) == UInt16(kVK_ANSI_Period))

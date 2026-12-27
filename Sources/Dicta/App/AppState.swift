@@ -15,6 +15,7 @@ final class AppState: ObservableObject {
 
     enum MicTestState: Equatable {
         case idle
+        case opening
         case running(level: Float)
         case passed
         case failed(String)
@@ -108,6 +109,7 @@ final class AppState: ObservableObject {
     private var transcriptionTask: Task<Void, Never>?
     private var failureDismissTask: Task<Void, Never>?
     private var micTestTask: Task<Void, Never>?
+    private var micTestTimeout: Task<Void, Never>?
     private var tapTimer: Timer?
     /// Identifies the current dictation. Recorder callbacks arrive later, so
     /// they compare against this to ignore a dictation that already ended.
@@ -123,10 +125,9 @@ final class AppState: ObservableObject {
         localModels = LocalModels([.localParakeet: FluidAudioTranscriber(), .localCohere: cohereTranscriber])
         historyStore = HistoryStore.openWithRecovery()
         MicrophoneDevice.onDevicesChanged { [weak self] in
-            self?.microphoneSelection = .current()
+            self?.refreshMicrophoneSelection()
         }
         refreshMicrophoneSelection()
-        migrateLegacyHotkeyIfNeeded()
         configureHotkey()
         configureRecorder()
         pruneHistory()
@@ -172,17 +173,6 @@ final class AppState: ObservableObject {
         guard specs.indices.contains(index) else { return }
         specs.remove(at: index)
         hotkeySpecs = specs
-    }
-
-    /// One-time move from the old single-hotkey key to the array form, so an
-    /// existing user keeps the shortcut they had configured.
-    private func migrateLegacyHotkeyIfNeeded() {
-        let defaults = UserDefaults.standard
-        guard defaults.data(forKey: "hotkeySpecsData") == nil,
-              let legacy = defaults.data(forKey: "hotkeySpecData"),
-              let spec = try? JSONDecoder().decode(HotkeySpec.self, from: legacy) else { return }
-        hotkeySpecs = [spec]
-        defaults.removeObject(forKey: "hotkeySpecData")
     }
 
     var isRecording: Bool {
@@ -259,13 +249,9 @@ final class AppState: ObservableObject {
     }
 
     private func downloadAndLoad(_ provider: TranscriptionProvider) async throws {
-        if await localModels.isDownloaded(provider) {
-            // Retrying after a failed load. If it fails again, the files are
-            // probably damaged, so download them again.
-            if (try? await loadIfSelected(provider)) != nil { return }
-            await localModels.deleteFiles(of: provider)
-        }
-        try await localModels.download(provider) { [weak self] fraction in
+        try await localModels.downloadAndLoad(provider) { [weak self] in
+            self?.transcriptionProvider == provider
+        } progress: { [weak self] fraction in
             Task { @MainActor in
                 guard let self else { return }
                 switch self.modelState {
@@ -276,7 +262,6 @@ final class AppState: ObservableObject {
                 }
             }
         }
-        try await loadIfSelected(provider)
     }
 
     func saveAPIKey(_ apiKey: String, for provider: TranscriptionProvider) {
@@ -343,11 +328,20 @@ final class AppState: ObservableObject {
     /// while that is disconnected.
     var activeMicrophoneUID: String {
         get { microphoneSelection.device(for: selectedMicrophoneUID)?.uid ?? "" }
-        set { selectedMicrophoneUID = newValue }
+        set { changeMicrophone { selectedMicrophoneUID = newValue } }
     }
 
     func refreshMicrophoneSelection() {
-        microphoneSelection = .current()
+        changeMicrophone { microphoneSelection = .current() }
+    }
+
+    /// A test result only counts for the microphone it was made with.
+    private func changeMicrophone(_ change: () -> Void) {
+        let previousUID = activeMicrophoneUID
+        change()
+        guard activeMicrophoneUID != previousUID else { return }
+        cancelMicTest()
+        micTestState = .idle
     }
 
     func deleteHistory() throws {
@@ -487,21 +481,21 @@ final class AppState: ObservableObject {
     /// whole capture path without involving the model.
     func runMicTest() {
         guard !isRecording, micTestTask == nil else { return }
-        micTestState = .running(level: 0)
+        micTestState = .opening
+        let expectedUID = activeMicrophoneUID
         micTestTask = Task { [weak self] in
             // Canceled at any await: a dictation took over and reset the state.
             guard let self, !Task.isCancelled else { return }
+            self.startMicTestTimeout()
             let startResult = await withCheckedContinuation { continuation in
                 self.recorder.start(preferredUID: self.selectedMicrophoneUID) { continuation.resume(returning: $0) }
             }
             guard !Task.isCancelled else { return }
-            if case let .failure(error) = startResult {
-                AppLog.recording.error("mic test start failed: \(String(describing: error), privacy: .public)")
-                if case AudioRecorder.RecorderError.noInputDevice = error {
-                    self.micTestState = .failed("No microphone selected")
-                } else {
-                    self.micTestState = .failed("Could not start the microphone")
-                }
+            self.micTestTimeout?.cancel()
+            if let problem = Self.micTestProblem(startResult, expectedUID: expectedUID) {
+                AppLog.recording.error("mic test start failed: \(String(describing: startResult), privacy: .public)")
+                self.recorder.cancel()
+                self.micTestState = .failed(problem)
                 self.micTestTask = nil
                 return
             }
@@ -511,10 +505,12 @@ final class AppState: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.micTestState = .running(level: self.recorder.rmsLevel)
             }
+            self.startMicTestTimeout()
             let samples = await withCheckedContinuation { continuation in
                 self.recorder.stop { continuation.resume(returning: $0) }
             }
             guard !Task.isCancelled else { return }
+            self.micTestTimeout?.cancel()
             let peak = AudioRecorder.peakMagnitude(samples)
             AppLog.recording.notice("mic test samples=\(samples.count, privacy: .public) peak=\(peak, privacy: .public)")
             self.micTestState = peak >= AudioRecorder.silencePeak ? .passed : .failed("No audio detected from this input")
@@ -522,8 +518,36 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The recorder falls back to the default microphone, which would make the
+    /// test pass for the wrong one.
+    nonisolated static func micTestProblem(_ result: Result<String, any Error>, expectedUID: String) -> String? {
+        switch result {
+        case .success(expectedUID):
+            return nil
+        case .success:
+            return "Could not open this microphone"
+        case .failure(AudioRecorder.RecorderError.noInputDevice):
+            return "No microphone selected"
+        case .failure:
+            return "Could not start the microphone"
+        }
+    }
+
+    /// Ends the test if the recorder hasn't started or stopped in time.
+    private func startMicTestTimeout() {
+        micTestTimeout = Task { [weak self] in
+            try? await Task.sleep(for: Self.recorderTimeLimit)
+            guard !Task.isCancelled, let self else { return }
+            self.micTestTask?.cancel()
+            self.micTestTask = nil
+            self.replaceRecorder()
+            self.micTestState = .failed("Microphone not responding")
+        }
+    }
+
     private func cancelMicTest() {
         guard micTestTask != nil else { return }
+        micTestTimeout?.cancel()
         micTestTask?.cancel()
         micTestTask = nil
         recorder.cancel()
@@ -596,25 +620,31 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Replaces the recorder unless canceled once it has started or stopped.
     /// Long enough for a slow Bluetooth microphone that is still opening.
+    private static let recorderTimeLimit: Duration = .seconds(5)
+
+    /// Replaces the recorder unless canceled once it has started or stopped.
     private func recorderTimeout(session: Int) -> Task<Void, Never> {
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: Self.recorderTimeLimit)
             guard !Task.isCancelled, let self, session == self.recordingSession else { return }
             self.replaceStuckRecorder()
         }
     }
 
-    /// CoreAudio calls can block forever, and everything queued on that
-    /// recorder with them. Continue with a new one instead of staying stuck.
     private func replaceStuckRecorder() {
-        AppLog.recording.fault("recorder did not respond in time; replacing it")
         recordingSession += 1
         hotkeyEngine.reset()
+        replaceRecorder()
+        fail(withMessage: "Microphone not responding. Try again.")
+    }
+
+    /// CoreAudio calls can block forever, and everything queued on that
+    /// recorder with them. Continue with a new one instead of staying stuck.
+    private func replaceRecorder() {
+        AppLog.recording.fault("recorder did not respond in time; replacing it")
         recorder = AudioRecorder()
         configureRecorder()
-        fail(withMessage: "Microphone not responding. Try again.")
     }
 
     private static let noAudioMessage = "No audio detected — test your microphone in Settings"
@@ -650,10 +680,13 @@ final class AppState: ObservableObject {
                 guard session == recordingSession else { return }
                 let elapsedMs = Int((ContinuousClock.now - started) / .milliseconds(1))
                 AppLog.transcription.notice("transcription length=\(result.text.count, privacy: .public) selected=\(source, privacy: .public) ms=\(elapsedMs, privacy: .public)")
-                if !result.text.isEmpty { pasteService.insert(result.text) }
+                var notices = [result.notice].compactMap { $0 }
+                if !result.text.isEmpty, !pasteService.insert(result.text) {
+                    notices.insert("Not inserted, copied to clipboard", at: 0)
+                }
                 // Hiding the pill waits until the notice has been readable.
-                if let notice = result.notice {
-                    pillWindow.showNotice(notice, systemImage: "exclamationmark.triangle.fill")
+                if !notices.isEmpty {
+                    pillWindow.showNotice(notices.joined(separator: ". "), systemImage: "exclamationmark.triangle.fill")
                 }
                 recordingState = .idle
                 AppLog.transcription.info("transcription succeeded")
@@ -819,7 +852,7 @@ final class AppState: ObservableObject {
         if error is APIKeyStore.StoreError { return APIKeyStore.unreadableMessage }
         if let modelError = error as? LocalModels.ModelError {
             switch modelError {
-            case .loadFailed: return "The transcription model couldn't be loaded"
+            case .loadFailed, .filesDamaged: return "The transcription model couldn't be loaded"
             case .notDownloaded, .downloadFailed: return "Model download failed — check your connection"
             }
         }

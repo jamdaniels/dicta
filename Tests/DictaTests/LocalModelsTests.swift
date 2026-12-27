@@ -52,6 +52,22 @@ import Testing
         #expect(await parakeet.loadCount == 0)
     }
 
+    @Test func retryKeepsAnIntactModelThatFailsToLoad() async throws {
+        let (models, _, cohere, _) = make()
+        await cohere.set(failsToLoad: true)
+        await #expect(throws: LocalModels.ModelError.loadFailed) {
+            try await models.downloadAndLoad(.localCohere) { true } progress: { _ in }
+        }
+        #expect(await !cohere.wasDeleted)
+    }
+
+    @Test func retryReplacesADamagedModel() async throws {
+        let (models, _, cohere, _) = make()
+        await cohere.set(isDamaged: true)
+        try await models.downloadAndLoad(.localCohere) { true } progress: { _ in }
+        #expect(await cohere.isLoaded)
+    }
+
     private func make() -> (LocalModels, StubTranscriber, StubTranscriber, Memory) {
         let memory = Memory()
         let parakeet = StubTranscriber(text: TranscriptionProvider.localParakeet.rawValue, memory: memory)
@@ -77,6 +93,8 @@ private actor StubTranscriber: LocalTranscriber {
     private let memory: Memory
     private var isDownloaded = true
     private var failsToLoad = false
+    private var isDamaged = false
+    private(set) var wasDeleted = false
     private(set) var isLoaded = false
     private(set) var loadCount = 0
 
@@ -87,11 +105,13 @@ private actor StubTranscriber: LocalTranscriber {
 
     func set(isDownloaded: Bool) { self.isDownloaded = isDownloaded }
     func set(failsToLoad: Bool) { self.failsToLoad = failsToLoad }
+    func set(isDamaged: Bool) { self.isDamaged = isDamaged }
 
     func isModelDownloaded() -> Bool { isDownloaded }
 
     func load() async throws {
         if failsToLoad { throw NotLoaded() }
+        if isDamaged { throw ModelFiles.VerificationError.mismatch("weights.bin") }
         await memory.add(1)
         isLoaded = true
         loadCount += 1
@@ -109,6 +129,15 @@ private actor StubTranscriber: LocalTranscriber {
         return TranscriptionResult(text: text)
     }
 
-    func deleteModelFiles() {}
-    func downloadModel(progress: @escaping @Sendable (Double) -> Void) {}
+    func deleteModelFiles() {
+        isDownloaded = false
+        wasDeleted = true
+    }
+
+    /// Like FluidAudio, which skips files that are already there.
+    func downloadModel(progress: @escaping @Sendable (Double) -> Void) {
+        guard !isDownloaded else { return }
+        isDownloaded = true
+        isDamaged = false
+    }
 }

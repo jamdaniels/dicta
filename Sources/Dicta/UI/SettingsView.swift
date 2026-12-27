@@ -349,6 +349,9 @@ private struct SettingsContent: View {
                 } label: {
                     Label("Test Microphone", systemImage: "mic.fill")
                 }
+            case .opening:
+                Text("Opening…")
+                    .foregroundStyle(.secondary)
             case let .running(level):
                 HStack(spacing: 10) {
                     Text("Speak now…")

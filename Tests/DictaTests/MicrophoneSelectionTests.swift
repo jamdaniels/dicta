@@ -46,6 +46,12 @@ import Testing
         #expect(MicrophoneDevice.userFacingDevices(from: [aggregate, builtIn]) == [builtIn])
     }
 
+    @Test func microphoneTestFailsOnAnotherMicrophone() {
+        #expect(AppState.micTestProblem(.success("external"), expectedUID: "external") == nil)
+        #expect(AppState.micTestProblem(.success("built-in"), expectedUID: "external") != nil)
+        #expect(AppState.micTestProblem(.failure(AudioRecorder.RecorderError.inputStalled), expectedUID: "external") != nil)
+    }
+
     private func microphone(id: AudioDeviceID, uid: String, name: String) -> MicrophoneDevice {
         MicrophoneDevice(id: id, uid: uid, name: name)
     }

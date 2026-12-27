@@ -8,6 +8,8 @@ actor LocalModels {
         case notDownloaded
         case downloadFailed
         case loadFailed
+        /// Downloading again helps, unlike with other load failures.
+        case filesDamaged
     }
 
     private let models: [TranscriptionProvider: any LocalTranscriber]
@@ -31,13 +33,22 @@ actor LocalModels {
         return false
     }
 
-    /// Only downloads, so the model in memory stays usable meanwhile.
-    func download(_ provider: TranscriptionProvider, progress: @escaping @Sendable (Double) -> Void) async throws {
+    /// Also retries a model that couldn't be loaded. Its files are only
+    /// replaced if they are damaged. The model in memory stays usable meanwhile.
+    func downloadAndLoad(
+        _ provider: TranscriptionProvider,
+        ifStill isWanted: @escaping @MainActor @Sendable () -> Bool,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        if await isDownloaded(provider) {
+            do {
+                return try await prepare(provider, ifStill: isWanted)
+            } catch ModelError.filesDamaged {
+                await models[provider]?.deleteModelFiles()
+            }
+        }
         try await models[provider]?.downloadModel(progress: progress)
-    }
-
-    func deleteFiles(of provider: TranscriptionProvider) async {
-        await models[provider]?.deleteModelFiles()
+        try await prepare(provider, ifStill: isWanted)
     }
 
     /// Loads the model ahead of the first dictation, unless the user has
@@ -94,7 +105,7 @@ actor LocalModels {
         } catch {
             AppLog.model.error("\(provider.rawValue, privacy: .public) load failed: \(String(describing: error), privacy: .public)")
             broken = provider
-            throw ModelError.loadFailed
+            throw error is ModelFiles.VerificationError ? ModelError.filesDamaged : ModelError.loadFailed
         }
         loaded = provider
         if broken == provider { broken = nil }
