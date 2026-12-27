@@ -2,8 +2,12 @@ import Foundation
 import FluidAudio
 
 actor FluidAudioTranscriber: LocalTranscriber {
-    private static let files = ModelFiles.parakeet
+    private let files: ModelFiles
     private var manager: AsrManager?
+
+    init(files: ModelFiles = .parakeet) {
+        self.files = files
+    }
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
         guard let manager else { throw LocalModels.ModelError.loadFailed }
@@ -20,16 +24,16 @@ actor FluidAudioTranscriber: LocalTranscriber {
     }
 
     func isModelDownloaded() async -> Bool {
-        Self.files.exist(in: Self.files.directory)
+        files.exist(in: files.directory)
     }
 
     /// `loadLocal` rather than `load`, which downloads again when loading fails
     /// and would hold up a dictation for minutes.
     func load() async throws {
         guard manager == nil else { return }
-        try Self.files.verify(in: Self.files.directory)
+        try files.verify(in: files.directory)
         let manager = AsrManager()
-        try await manager.loadModels(try AsrModels.loadLocal(from: Self.files.directory, version: .v3))
+        try await manager.loadModels(try AsrModels.loadLocal(from: files.directory, version: .v3))
         self.manager = manager
     }
 
@@ -39,11 +43,11 @@ actor FluidAudioTranscriber: LocalTranscriber {
     }
 
     func deleteModelFiles() {
-        Self.files.delete()
+        files.delete()
     }
 
     func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await Self.files.download(
+        try await files.download(
             variant: ParakeetEncoderPrecision.int8.rawValue,
             additionalNames: [ModelNames.ASR.vocabularyFile],
             progress: progress

@@ -15,8 +15,16 @@ struct ModelFiles: Sendable {
     let revision: String
     /// SHA-256 by path.
     let checksums: [String: String]
+    /// Only tests load from another folder. Downloading and deleting always use
+    /// the default one.
+    let directory: URL
 
-    var directory: URL { MLModelConfigurationUtils.defaultModelsDirectory(for: repo) }
+    init(repo: Repo, revision: String, checksums: [String: String], directory: URL? = nil) {
+        self.repo = repo
+        self.revision = revision
+        self.checksums = checksums
+        self.directory = directory ?? MLModelConfigurationUtils.defaultModelsDirectory(for: repo)
+    }
 
     /// FluidAudio only gives a file its final name once it is complete.
     func exist(in directory: URL) -> Bool {

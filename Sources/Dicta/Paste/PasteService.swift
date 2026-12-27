@@ -31,11 +31,17 @@ final class PasteService {
     private let policy = PastePolicy()
     private let pasteboard: NSPasteboard
     private let isSecureInputEnabled: () -> Bool
+    private let pressPaste: @MainActor () -> Void
     private var pendingRestore: (snapshot: PasteboardSnapshot, changeCount: Int)?
 
-    init(pasteboard: NSPasteboard = .general, isSecureInputEnabled: @escaping () -> Bool = IsSecureEventInputEnabled) {
+    init(
+        pasteboard: NSPasteboard = .general,
+        isSecureInputEnabled: @escaping () -> Bool = IsSecureEventInputEnabled,
+        pressPaste: @escaping @MainActor () -> Void = PasteService.synthesizePaste
+    ) {
         self.pasteboard = pasteboard
         self.isSecureInputEnabled = isSecureInputEnabled
+        self.pressPaste = pressPaste
     }
 
     /// Returns false if macOS blocks typing, as in password fields. The text is
@@ -53,7 +59,7 @@ final class PasteService {
         pasteboard.setData(Data(), forType: Self.transientType)
         let transcriptChangeCount = pasteboard.changeCount
         pendingRestore = (snapshot, transcriptChangeCount)
-        synthesizePaste()
+        pressPaste()
         Task { [self] in
             try? await Task.sleep(for: Self.restoreDelay)
             // Already restored by a user paste, or replaced by a newer dictation.
@@ -89,7 +95,7 @@ final class PasteService {
         return .capture(from: pasteboard)
     }
 
-    private func synthesizePaste() {
+    private static func synthesizePaste() {
         let source = CGEventSource(stateID: .hidSystemState)
         let key = CGKeyCode(KeyboardLayout.pasteKeyCode())
         let keyDown = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true)

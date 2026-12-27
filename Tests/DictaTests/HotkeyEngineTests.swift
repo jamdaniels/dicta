@@ -9,6 +9,7 @@ import Testing
         var engine = HotkeyEngine()
         #expect(engine.keyDown(now: t) == [.startRecording])
         #expect(engine.keyUp(now: t.addingTimeInterval(0.7)) == [.stopAndTranscribe])
+        #expect(engine.keyDown(now: t.addingTimeInterval(1)) == [.startRecording])
     }
 
     @Test func doublePressKeepsRecordingUntilNextPress() {
@@ -21,6 +22,7 @@ import Testing
         #expect(engine.timeout() == [])
         #expect(engine.keyDown(now: t.addingTimeInterval(60)) == [.stopAndTranscribe])
         #expect(engine.keyUp(now: t.addingTimeInterval(60.1)) == [])
+        #expect(engine.keyDown(now: t.addingTimeInterval(61)) == [.startRecording])
     }
 
     @Test func singleShortTapIsDiscarded() {

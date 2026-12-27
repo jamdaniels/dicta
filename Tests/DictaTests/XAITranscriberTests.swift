@@ -20,6 +20,7 @@ import Testing
         #expect(String(data: data.prefix(4), encoding: .ascii) == "RIFF")
         #expect(String(data: data[8..<12], encoding: .ascii) == "WAVE")
         #expect(String(data: data[36..<40], encoding: .ascii) == "data")
+        #expect(data[24..<28].elementsEqual([0x80, 0x3E, 0, 0])) // 16 kHz
         #expect(data.count == 48)
         #expect(int16(at: 44, in: data) == 0)
         #expect(int16(at: 46, in: data) == Int16.max)
@@ -28,18 +29,25 @@ import Testing
     @Test func requestBuilderAddsHeadersAndMultipartBody() {
         let request = XAITranscriber.makeRequest(
             apiKey: "test-key",
-            config: XAITranscriptionConfig(languageCode: "en", formatText: true),
+            config: XAITranscriptionConfig(languageCode: "de", formatText: false),
             endpoint: URL(string: "https://example.test/stt")!,
             samples: [0, 0.1, 0.2]
         )
-        let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        let data = request.httpBody ?? Data()
+        let body = String(decoding: data, as: UTF8.self)
+        let contentType = request.value(forHTTPHeaderField: "Content-Type") ?? ""
+        let boundary = contentType.replacingOccurrences(of: "multipart/form-data; boundary=", with: "")
+        var ending = WAVEncoder.encodeMonoPCM16(samples: [0, 0.1, 0.2], sampleRate: 16_000)
+        ending.appendUTF8("\r\n--\(boundary)--\r\n")
 
         #expect(request.url?.absoluteString == "https://example.test/stt")
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
-        #expect(request.value(forHTTPHeaderField: "Content-Type")?.contains("multipart/form-data; boundary=") == true)
-        #expect(body.contains("name=\"format\"\r\n\r\ntrue"))
-        #expect(body.contains("name=\"language\"\r\n\r\nen"))
+        #expect(contentType.hasPrefix("multipart/form-data; boundary="))
+        #expect(body.hasPrefix("--\(boundary)\r\n"))
+        #expect(data.suffix(ending.count) == ending)
+        #expect(body.contains("name=\"format\"\r\n\r\nfalse"))
+        #expect(body.contains("name=\"language\"\r\n\r\nde"))
         #expect(body.contains("name=\"filler_words\"\r\n\r\nfalse"))
         #expect(!body.contains("test-key"))
         if let fileRange = body.range(of: "name=\"file\""), let languageRange = body.range(of: "name=\"language\"") {

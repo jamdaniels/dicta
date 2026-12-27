@@ -7,13 +7,13 @@ import Testing
     private let endpoint = URL(string: "https://example.test/transcriptions")!
 
     @Test func requestCarriesKeyModelLanguageAndZeroRetention() {
-        let request = makeRequest(OpenRouterTranscriptionConfig())
+        let request = makeRequest(OpenRouterTranscriptionConfig(languageCode: "de"))
         let body = bodyText(request)
 
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         #expect(body.contains("name=\"model\"\r\n\r\nmicrosoft/mai-transcribe-2.5\r\n"))
-        #expect(body.contains("name=\"language\"\r\n\r\nen\r\n"))
+        #expect(body.contains("name=\"language\"\r\n\r\nde\r\n"))
         #expect(body.contains("name=\"provider\"\r\n\r\n{\"zdr\":true}\r\n"))
         #expect(body.contains("name=\"file\"; filename=\"dicta.wav\""))
         #expect(!body.contains("test-key"))

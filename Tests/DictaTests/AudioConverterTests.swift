@@ -23,6 +23,9 @@ import Testing
         #expect(samples.count > 15_800)
         #expect(samples.count < 16_200)
         #expect((samples.map(abs).max() ?? 0) > 0.1)
+
+        // The next recording uses the same converter.
+        #expect(try converter.convert(buffer: buffer).count > 15_000)
     }
 
     // Streaming regression: the converter is reused across buffers, so a

@@ -42,6 +42,21 @@ import Testing
         #expect(pasteboard.string(forType: .string) == "hello")
     }
 
+    @Test func putsTheUsersClipboardBack() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.setText("mine")
+        var pasted: [String?] = []
+        let service = PasteService(pasteboard: pasteboard, isSecureInputEnabled: { false }) {
+            pasted.append(pasteboard.string(forType: .string))
+        }
+        #expect(service.insert("first"))
+        #expect(service.insert("second"))
+        #expect(pasted == ["first", "second"])
+        service.restorePendingContents()
+        #expect(pasteboard.string(forType: .string) == "mine")
+    }
+
     @Test func findsTheVKeyOfTheLayout() throws {
         #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.US")) == UInt16(kVK_ANSI_V))
         #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.Dvorak")) == UInt16(kVK_ANSI_Period))

@@ -6,11 +6,14 @@ actor CohereTranscriber: LocalTranscriber {
     /// Languages the model supports, by ISO-639-1 code.
     static let languages = CohereAsrConfig.Language.allCases.map { (code: $0.rawValue, name: $0.englishName) }
 
-    private static let files = ModelFiles.cohere
-
+    private let files: ModelFiles
     private let pipeline = CoherePipeline()
     private var language: CohereAsrConfig.Language?
     private var models: CoherePipeline.LoadedModels?
+
+    init(files: ModelFiles = .cohere) {
+        self.files = files
+    }
 
     /// Unknown or empty codes mean automatic detection.
     func setLanguage(code: String) {
@@ -47,13 +50,13 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     func isModelDownloaded() async -> Bool {
-        Self.files.exist(in: Self.files.directory)
+        files.exist(in: files.directory)
     }
 
     func load() async throws {
         guard models == nil else { return }
-        let directory = Self.files.directory
-        try Self.files.verify(in: directory)
+        let directory = files.directory
+        try files.verify(in: directory)
         models = try await CoherePipeline.loadModels(
             encoderDir: directory,
             decoderDir: directory,
@@ -68,11 +71,11 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     func deleteModelFiles() {
-        Self.files.delete()
+        files.delete()
     }
 
     func downloadModel(progress: @escaping @Sendable (Double) -> Void) async throws {
         // "base" leaves out the word timestamp files, which dictation doesn't need.
-        try await Self.files.download(variant: "base", progress: progress)
+        try await files.download(variant: "base", progress: progress)
     }
 }
