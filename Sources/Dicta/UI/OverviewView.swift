@@ -4,48 +4,39 @@ struct OverviewView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        OverviewContent(state: state, store: state.historyStore, permissions: state.permissions)
+        OverviewContent(state: state, store: state.historyStore)
     }
 }
 
 private struct OverviewContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var store: HistoryStore
-    @ObservedObject var permissions: PermissionsService
     @State private var stats = HistoryStore.OverviewStats()
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                if !permissions.allGranted {
-                    NoticeCard(message: "Dicta needs your permission before you can dictate.", systemImage: "checkmark.shield", tint: .orange) {
-                        state.openSettings(.permissions)
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 14) {
+                    HStack(spacing: 14) {
+                        todayTile
+                        Tile(title: "Last \(HistoryStore.retentionDays) days") {
+                            HeatMap(days: stats.days) { state.openHistory(on: $0) }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        // The heat map's tooltip can reach over the tile next to it.
+                        .zIndex(1)
                     }
-                }
-                modelNotice
-                if !state.savesHistory {
-                    NoticeCard(message: "New dictations aren't saved or counted here.", systemImage: "clock.badge.xmark", tint: .secondary) {
-                        state.openSettings(.history)
-                    }
-                }
+                    .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 14) {
-                    todayTile
-                    Tile(title: "Last \(HistoryStore.retentionDays) days") {
-                        HeatMap(days: stats.days) { state.openHistory(on: $0) }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    // The heat map's tooltip can reach over the tile next to it.
-                    .zIndex(1)
+                    timeSavedTile
+                        .fixedSize(horizontal: false, vertical: true)
+                    lastDictationTile
                 }
-                .fixedSize(horizontal: false, vertical: true)
-
-                timeSavedTile
-                lastDictationTile
+                .frame(maxWidth: 760)
+                .padding(24)
+                // The last dictation fills what the other tiles leave free.
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .frame(maxWidth: 760)
-            .padding(24)
-            .frame(maxWidth: .infinity)
         }
         .task { refresh() }
         .onChange(of: store.recent) { refresh() }
@@ -130,12 +121,13 @@ private struct OverviewContent: View {
     @ViewBuilder private var lastDictationTile: some View {
         if let last = store.recent.first {
             Tile {
-                HStack(spacing: 16) {
+                HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         TileTitle("Last dictation, \(Self.timestamp(last.createdAt))")
                         Text(last.text)
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // At least two lines, and more when there is room.
+                            .frame(maxWidth: .infinity, minHeight: 32, idealHeight: 32, maxHeight: .infinity, alignment: .topLeading)
+                        savingOffNote
                     }
                     CopyButton(text: last.text)
                 }
@@ -144,7 +136,16 @@ private struct OverviewContent: View {
             Tile(title: "Last dictation") {
                 Text("Hold \(hotkeyList) to dictate, or double-press for hands-free.")
                     .foregroundStyle(.secondary)
+                savingOffNote
             }
+        }
+    }
+
+    @ViewBuilder private var savingOffNote: some View {
+        if !state.savesHistory {
+            Text("New dictations aren't saved or counted here.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -157,29 +158,6 @@ private struct OverviewContent: View {
     /// Bound hotkeys joined for prose, e.g. "Fn / Globe or Right ⌃".
     private var hotkeyList: String {
         state.hotkeySpecs.map(\.displayName).formatted(.list(type: .or))
-    }
-
-    @ViewBuilder private var modelNotice: some View {
-        switch state.modelState {
-        case .ready:
-            EmptyView()
-        case let .downloading(progress):
-            let message = progress.flatMap { $0 < 1 ? "Downloading the transcription model… \(Int(($0 * 100).rounded()))%" : nil }
-                ?? "Preparing the transcription model…"
-            NoticeCard(message: message, tint: .secondary)
-        case .notDownloaded where !state.transcriptionProvider.isLocal:
-            NoticeCard(message: "Add an \(state.transcriptionProvider.displayName) API key in Settings.", systemImage: "key.fill", tint: .orange) {
-                state.openSettings(.transcription)
-            }
-        case .notDownloaded:
-            NoticeCard(message: "The transcription model isn't downloaded yet.", systemImage: "arrow.down.circle", tint: .orange) {
-                state.openSettings(.transcription)
-            }
-        case let .failed(message):
-            NoticeCard(message: message, systemImage: "exclamationmark.triangle.fill", tint: .orange) {
-                state.openSettings(.transcription)
-            }
-        }
     }
 
     private func refresh() {
@@ -211,40 +189,5 @@ private struct Tile<Content: View>: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-private struct NoticeCard: View {
-    let message: String
-    /// Nil shows a spinner instead.
-    var systemImage: String?
-    let tint: Color
-    var action: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.title3)
-                    .foregroundStyle(tint)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Text(message)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 12)
-            if let action {
-                Button("Open Settings", action: action)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(tint.opacity(0.35), lineWidth: 1)
-        )
     }
 }

@@ -39,6 +39,7 @@ struct MainWindow: View {
             state.selectedTranscriptID = nil
             session += 1
         }
+        .setupStatus(state: state)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Section", selection: $state.selectedSection) {
