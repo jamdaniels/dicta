@@ -38,8 +38,8 @@ The first transcription downloads Cohere Transcribe 2 Nano (`FluidInference/cohe
 
 FluidAudio is used with `traits: []`, which leaves out its text-to-speech files, some of them GPL. Keep it that way. After changing traits, delete `.build` if linking fails.
 
+xAI and OpenRouter are optional cloud providers. They need an API key (stored in the Keychain) and send recordings off the Mac.
+
 ## Licenses
 
-`Resources/ThirdPartyNotices.txt` ships in the app and is shown in About Dicta. Update it when dependencies or models change.
-
-xAI and OpenRouter are optional cloud providers. They need an API key (stored in the Keychain) and send recordings off the Mac.
+`Resources/ThirdPartyNotices.txt` ships inside the app, because the licenses require their texts to come with it. About Dicta only names the licenses. Update both, and the README, when dependencies or models change.
