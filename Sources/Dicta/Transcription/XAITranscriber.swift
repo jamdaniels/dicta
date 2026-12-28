@@ -1,8 +1,12 @@
 import Foundation
 
 struct XAITranscriptionConfig: Sendable, Equatable {
-    var languageCode = "en"
+    /// Nil lets the model detect the language.
+    var languageCode: String? = "en"
+    /// Only has an effect in the languages Grok can format.
     var formatText = true
+    var removesFillerWords = true
+    var customWords: [String] = []
     var cleanupLevel: TranscriptionCleanupLevel = .none
     /// For each request, the transcription as well as the cleanup.
     var timeout: TimeInterval = 20
@@ -71,11 +75,16 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
         endpoint: URL,
         samples: [Float]
     ) -> URLRequest {
-        let fields = [
-            (name: "format", value: config.formatText ? "true" : "false"),
-            (name: "language", value: config.languageCode),
-            (name: "filler_words", value: "false")
+        // xAI rejects formatting without a language.
+        let formats = config.formatText && CloudLanguages.grokFormatsNumbers(in: config.languageCode)
+        var fields = [
+            (name: "format", value: formats ? "true" : "false"),
+            (name: "filler_words", value: config.removesFillerWords ? "false" : "true")
         ]
+        if let languageCode = config.languageCode {
+            fields.append((name: "language", value: languageCode))
+        }
+        fields += config.customWords.map { (name: "keyterm", value: $0) }
         var request = CloudTranscription.uploadRequest(
             endpoint: endpoint,
             apiKey: apiKey,

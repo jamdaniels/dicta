@@ -36,6 +36,7 @@ private struct SettingsContent: View {
     @State private var confirmsHistoryDeletion = false
     @State private var historyError: String?
     @State private var showingAPIKeySheet = false
+    @State private var showingCustomWords = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -62,6 +63,9 @@ private struct SettingsContent: View {
         .onAppear { state.refreshMicrophoneSelection() }
         .sheet(isPresented: $showingAPIKeySheet) {
             APIKeySheet(state: state, provider: state.transcriptionProvider)
+        }
+        .sheet(isPresented: $showingCustomWords) {
+            CustomWordsSheet(state: state)
         }
     }
 
@@ -305,14 +309,15 @@ private struct SettingsContent: View {
         switch state.transcriptionProvider {
         case .localParakeet:
             modelRow
+            customWordsRow()
         case .localCohere:
             modelRow
             LanguageRow(
                 selection: $state.cohereLanguageCode,
                 favorites: $state.favoriteLanguageCodes,
-                languages: CohereTranscriber.languages,
-                allowsAutomatic: true
+                languages: CohereTranscriber.languages
             )
+            fillerWordsToggle
         case .xai:
             xaiRows
         case .openRouter:
@@ -352,10 +357,16 @@ private struct SettingsContent: View {
                 Text("No zero data retention: the provider may keep recordings.")
             }
         }
-        Picker("Language", selection: $state.openRouterLanguageCode) {
-            Text("English").tag("en")
-            Text("Automatic").tag("")
+        LanguageRow(
+            selection: $state.openRouterLanguageCode,
+            favorites: $state.favoriteLanguageCodes,
+            languages: state.openRouterModel.languages
+        )
+        if state.openRouterModel == .grokSTT {
+            numberFormatToggle(languageCode: state.openRouterLanguageCode)
         }
+        fillerWordsToggle
+        customWordsRow(note: state.openRouterModel.customWordsNote)
     }
 
     @ViewBuilder private var xaiRows: some View {
@@ -363,10 +374,9 @@ private struct SettingsContent: View {
         LanguageRow(
             selection: $state.xaiLanguageCode,
             favorites: $state.favoriteLanguageCodes,
-            languages: XAILanguages.supported
+            languages: CloudLanguages.grok
         )
-        Toggle("Format numbers and currencies", isOn: $state.xaiFormatText)
-            .tint(Color.dictaLavender)
+        numberFormatToggle(languageCode: state.xaiLanguageCode)
         Picker(selection: $state.xaiCleanupLevel) {
             ForEach(TranscriptionCleanupLevel.allCases) { level in
                 Text(level.displayName).tag(level)
@@ -374,6 +384,36 @@ private struct SettingsContent: View {
         } label: {
             Text("Cleanup")
             Text(state.xaiCleanupLevel.description)
+        }
+        // Cleanup removes them anyway.
+        if state.xaiCleanupLevel == .none { fillerWordsToggle }
+        customWordsRow()
+    }
+
+    @ViewBuilder private func numberFormatToggle(languageCode: String) -> some View {
+        if CloudLanguages.grokFormatsNumbers(in: languageCode) {
+            Toggle("Format numbers and currencies", isOn: $state.grokFormatsNumbers)
+                .tint(Color.dictaLavender)
+        }
+    }
+
+    private var fillerWordsToggle: some View {
+        Toggle("Remove filler words", isOn: $state.removesFillerWords)
+            .tint(Color.dictaLavender)
+    }
+
+    private func customWordsRow(note: String? = nil) -> some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                if !state.customWords.isEmpty {
+                    Text(state.customWords.count, format: .number)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Edit…") { showingCustomWords = true }
+            }
+        } label: {
+            Text("Custom words")
+            Text(note ?? "Names and terms to recognize better.")
         }
     }
 
@@ -562,13 +602,11 @@ private struct ProviderPicker: View {
 private struct LanguageRow: View {
     @Binding var selection: String
     @Binding var favorites: [String]
-    let languages: [(code: String, name: String)]
-    var allowsAutomatic = false
+    let languages: [SpeechLanguage]
 
     /// The selected language is always shown, even if it isn't a favorite.
-    private var shown: [(code: String, name: String)] {
-        let automatic = allowsAutomatic ? [(code: "", name: "Automatic")] : []
-        return automatic + languages.filter { favorites.contains($0.code) || $0.code == selection }
+    private var shown: [SpeechLanguage] {
+        [(code: "", name: "Automatic")] + languages.filter { favorites.contains($0.code) || $0.code == selection }
     }
 
     var body: some View {
@@ -603,7 +641,7 @@ private struct LanguageRow: View {
         }
     }
 
-    @ViewBuilder private func button(for language: (code: String, name: String)) -> some View {
+    @ViewBuilder private func button(for language: SpeechLanguage) -> some View {
         let button = Button(language.name) { selection = language.code }
             .buttonBorderShape(.capsule)
             .fixedSize()
@@ -669,6 +707,59 @@ private struct HotkeyListEditor: View {
                 )
             }
         }
+    }
+}
+
+/// Edits the custom words, one per line.
+private struct CustomWordsSheet: View {
+    @ObservedObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+
+    init(state: AppState) {
+        self.state = state
+        _text = State(initialValue: state.customWords.joined(separator: "\n"))
+    }
+
+    var body: some View {
+        let words = CustomWords.parse(text)
+        let problem = CustomWords.problem(with: words)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Custom Words")
+                    .font(.headline)
+                Text("One name or term per line, spelled as you want it written. Cloud providers receive the list with each recording.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            TextEditor(text: $text)
+                .font(.body)
+                .frame(height: 180)
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.separator) }
+                .accessibilityLabel("Custom words")
+
+            if let problem {
+                ErrorLabel(problem)
+                    .font(.caption)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    state.customWords = words
+                    dismiss()
+                }
+                // Return starts a new line in the editor.
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(problem != nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
     }
 }
 

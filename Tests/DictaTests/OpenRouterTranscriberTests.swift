@@ -14,7 +14,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         #expect(body.contains("name=\"model\"\r\n\r\nmicrosoft/mai-transcribe-2.5\r\n"))
         #expect(body.contains("name=\"language\"\r\n\r\nde\r\n"))
-        #expect(body.contains("name=\"provider\"\r\n\r\n{\"zdr\":true}\r\n"))
+        #expect(body.contains("\"zdr\":true"))
         #expect(body.contains("name=\"file\"; filename=\"dicta.wav\""))
         #expect(!body.contains("test-key"))
     }
@@ -24,14 +24,33 @@ import Testing
 
         #expect(body.contains("x-ai/grok-stt-2.0"))
         #expect(!body.contains("name=\"language\""))
-        #expect(!body.contains("name=\"provider\""))
+        #expect(!body.contains("zdr"))
+        // xAI rejects formatting without a language.
+        #expect(body.contains(#"{"options":{"xai":{"filler_words":false,"format":false}}}"#))
+    }
+
+    @Test(arguments: [
+        (OpenRouterModel.maiTranscribe, #"{"azure":{"enhancedMode":{"modelOptions":{"transcribeStyle":"verbatim"}}}}"#),
+        (.grokSTT, #"{"xai":{"filler_words":true,"format":true}}"#),
+        (.scribe, #"{"elevenlabs":{"no_verbatim":false,"tag_audio_events":false}}"#)
+    ])
+    func optionsUseTheNamesOfEachProvider(model: OpenRouterModel, expected: String) {
+        let body = bodyText(makeRequest(OpenRouterTranscriptionConfig(
+            model: model,
+            removesFillerWords: false,
+            customWords: ["Zephyrix", "Kasimir Dworzak"]
+        )))
+
+        #expect(body.contains("{\"options\":\(expected)"))
+        #expect(body.contains("name=\"keyterms[]\"\r\n\r\nZephyrix\r\n"))
+        #expect(body.contains("name=\"keyterms[]\"\r\n\r\nKasimir Dworzak\r\n"))
     }
 
     @Test(arguments: [
         (401, "rejectedAPIKey", 1),
         (402, "insufficientCredits", 1),
         (403, "rejectedAPIKey", 1),
-        (404, "badRequest", 1),
+        (404, "modelUnavailable", 1),
         (410, "badRequest", 1),
         (429, "rateLimited", 2),
         (502, "serverError", 2)

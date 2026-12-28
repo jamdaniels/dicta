@@ -94,33 +94,3 @@ enum TranscriptionCleanupLevel: String, Codable, CaseIterable, Identifiable {
         }
     }
 }
-
-enum XAILanguages {
-    static let supported: [(code: String, name: String)] = [
-        ("en", "English"),
-        ("ar", "Arabic"),
-        ("cs", "Czech"),
-        ("da", "Danish"),
-        ("nl", "Dutch"),
-        ("fil", "Filipino"),
-        ("fr", "French"),
-        ("de", "German"),
-        ("hi", "Hindi"),
-        ("id", "Indonesian"),
-        ("it", "Italian"),
-        ("ja", "Japanese"),
-        ("ko", "Korean"),
-        ("mk", "Macedonian"),
-        ("ms", "Malay"),
-        ("fa", "Persian"),
-        ("pl", "Polish"),
-        ("pt", "Portuguese"),
-        ("ro", "Romanian"),
-        ("ru", "Russian"),
-        ("es", "Spanish"),
-        ("sv", "Swedish"),
-        ("th", "Thai"),
-        ("tr", "Turkish"),
-        ("vi", "Vietnamese")
-    ]
-}

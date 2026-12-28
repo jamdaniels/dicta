@@ -9,6 +9,7 @@ actor CohereTranscriber: LocalTranscriber {
     private let files: ModelFiles
     private let pipeline = CoherePipeline()
     private var language: CohereAsrConfig.Language?
+    private var transcriptMode = CohereAsrConfig.TranscriptMode.clean
     private var models: CoherePipeline.LoadedModels?
 
     init(files: ModelFiles = .cohere) {
@@ -16,8 +17,9 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     /// Unknown or empty codes mean automatic detection.
-    func setLanguage(code: String) {
-        language = CohereAsrConfig.Language(rawValue: code)
+    func configure(languageCode: String, removesFillerWords: Bool) {
+        language = CohereAsrConfig.Language(rawValue: languageCode)
+        transcriptMode = removesFillerWords ? .clean : .verbatim
     }
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
@@ -27,7 +29,7 @@ actor CohereTranscriber: LocalTranscriber {
             audio: samples,
             models: models,
             language: language,
-            transcriptMode: .clean,
+            transcriptMode: transcriptMode,
             // Past 35 s, FluidAudio's default overlapping windows can repeat a
             // passage where they are joined, so cut at pauses instead. Its own
             // default already does that, tuned, for Japanese and Chinese.

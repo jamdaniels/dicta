@@ -20,6 +20,22 @@ enum OpenRouterModel: String, CaseIterable, Identifiable {
         }
     }
 
+    var languages: [SpeechLanguage] {
+        switch self {
+        case .maiTranscribe:
+            return CloudLanguages.maiTranscribe
+        case .grokSTT:
+            return CloudLanguages.grok
+        case .scribe:
+            return CloudLanguages.scribe
+        }
+    }
+
+    /// What custom words cost on top, if anything.
+    var customWordsNote: String? {
+        self == .scribe ? "ElevenLabs charges about 25% more when you use these." : nil
+    }
+
     /// Whether OpenRouter lists a zero-data-retention endpoint for the model.
     /// Requiring one for a model without it leaves no provider to route to.
     var supportsZeroDataRetention: Bool {

@@ -4,6 +4,10 @@ struct OpenRouterTranscriptionConfig: Sendable, Equatable {
     var model: OpenRouterModel = .maiTranscribe
     /// ISO-639-1 code, or nil to let the model detect the language.
     var languageCode: String? = "en"
+    /// Only Grok has this option.
+    var formatText = true
+    var removesFillerWords = true
+    var customWords: [String] = []
     var timeout: TimeInterval = 20
     var maxRetryCount = 1
     var retryDelayNanoseconds: UInt64 = 300_000_000
@@ -14,6 +18,7 @@ enum OpenRouterTranscriberError: Error {
     case rejectedAPIKey
     case insufficientCredits
     case rateLimited
+    case modelUnavailable
     case badRequest
     case serverError
     case network(Error)
@@ -72,9 +77,8 @@ struct OpenRouterTranscriber: Transcriber {
         if let languageCode = config.languageCode {
             fields.append((name: "language", value: languageCode))
         }
-        if config.model.supportsZeroDataRetention {
-            fields.append((name: "provider", value: #"{"zdr":true}"#))
-        }
+        fields += config.customWords.map { (name: "keyterms[]", value: $0) }
+        fields.append((name: "provider", value: providerField(config)))
         var request = CloudTranscription.uploadRequest(
             endpoint: endpoint,
             apiKey: apiKey,
@@ -83,6 +87,29 @@ struct OpenRouterTranscriber: Transcriber {
         )
         request.timeoutInterval = config.timeout
         return request
+    }
+
+    /// Options without a field of their own at OpenRouter go to the model's
+    /// provider under that provider's names.
+    private static func providerField(_ config: OpenRouterTranscriptionConfig) -> String {
+        let options: [String: Any]
+        switch config.model {
+        case .maiTranscribe:
+            let style = config.removesFillerWords ? "clean" : "verbatim"
+            options = ["azure": ["enhancedMode": ["modelOptions": ["transcribeStyle": style]]]]
+        case .grokSTT:
+            options = ["xai": [
+                "format": config.formatText && CloudLanguages.grokFormatsNumbers(in: config.languageCode),
+                "filler_words": !config.removesFillerWords
+            ]]
+        case .scribe:
+            // Don't add numbers_format: Scribe then ignores no_verbatim.
+            options = ["elevenlabs": ["no_verbatim": config.removesFillerWords, "tag_audio_events": false]]
+        }
+        var provider: [String: Any] = ["options": options]
+        if config.model.supportsZeroDataRetention { provider["zdr"] = true }
+        let data = try? JSONSerialization.data(withJSONObject: provider, options: .sortedKeys)
+        return String(decoding: data ?? Data("{}".utf8), as: UTF8.self)
     }
 }
 
@@ -95,6 +122,8 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
             self = .insufficientCredits
         case 429:
             self = .rateLimited
+        case 404:
+            self = .modelUnavailable
         case 408, 500...599:
             self = .serverError
         case 400..<500:
@@ -114,6 +143,8 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
             return "OpenRouter credits used up"
         case .rateLimited:
             return "OpenRouter rate limit reached"
+        case .modelUnavailable:
+            return "Model not available in your OpenRouter account"
         case .badRequest:
             return "OpenRouter request was rejected"
         case .serverError:
@@ -129,7 +160,7 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
 
     var needsUserAction: Bool {
         switch self {
-        case .missingAPIKey, .rejectedAPIKey, .insufficientCredits, .badRequest:
+        case .missingAPIKey, .rejectedAPIKey, .insufficientCredits, .modelUnavailable, .badRequest:
             return true
         case .rateLimited, .serverError, .network, .invalidResponse, .emptyTranscript:
             return false
@@ -142,7 +173,7 @@ extension OpenRouterTranscriberError: CloudTranscriberError {
             return true
         case let .network(error):
             return CloudTranscription.isRetryable(networkError: error)
-        case .missingAPIKey, .rejectedAPIKey, .insufficientCredits, .badRequest, .invalidResponse, .emptyTranscript:
+        case .missingAPIKey, .rejectedAPIKey, .insufficientCredits, .modelUnavailable, .badRequest, .invalidResponse, .emptyTranscript:
             return false
         }
     }

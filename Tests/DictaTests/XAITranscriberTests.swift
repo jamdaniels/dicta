@@ -57,6 +57,28 @@ import Testing
         }
     }
 
+    @Test func optionsReachTheRequest() {
+        func body(_ config: XAITranscriptionConfig) -> String {
+            let request = XAITranscriber.makeRequest(
+                apiKey: "test-key",
+                config: config,
+                endpoint: URL(string: "https://example.test/stt")!,
+                samples: [0]
+            )
+            return String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        }
+
+        let custom = body(XAITranscriptionConfig(removesFillerWords: false, customWords: ["Zephyrix", "Dicta"]))
+        #expect(custom.contains("name=\"filler_words\"\r\n\r\ntrue"))
+        #expect(custom.contains("name=\"format\"\r\n\r\ntrue"))
+        #expect(custom.components(separatedBy: "name=\"keyterm\"").count == 3)
+
+        // xAI rejects formatting without a language.
+        let automatic = body(XAITranscriptionConfig(languageCode: nil))
+        #expect(automatic.contains("name=\"format\"\r\n\r\nfalse"))
+        #expect(!automatic.contains("name=\"language\""))
+    }
+
     @Test func textCleanerRequestUsesGrokWithoutDeprecatedSearchOrReasoning() throws {
         let request = try XAITextCleaner.makeRequest(
             apiKey: " test-key\n",

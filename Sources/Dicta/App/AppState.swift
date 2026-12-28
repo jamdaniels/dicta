@@ -77,14 +77,32 @@ final class AppState: ObservableObject {
     }
     /// ISO-639-1 code; empty means automatic detection.
     @AppStorage("cohereLanguageCode") var cohereLanguageCode: String = "en"
+    /// ISO-639-1 code; empty means automatic detection.
     @AppStorage("xaiLanguageCode") var xaiLanguageCode: String = "en"
     /// Languages offered as one-click buttons, comma-separated ISO-639-1 codes.
     @AppStorage("favoriteLanguageCodes") private var favoriteLanguageCodesRaw: String = "en"
-    @AppStorage("xaiFormatText") var xaiFormatText: Bool = true
+    @AppStorage("xaiFormatText") var grokFormatsNumbers: Bool = true
     @AppStorage("xaiCleanupLevel") var xaiCleanupLevel: TranscriptionCleanupLevel = .none
     @AppStorage("openRouterModel") var openRouterModel: OpenRouterModel = .maiTranscribe
-    /// ISO-639-1 code; empty means automatic detection.
-    @AppStorage("openRouterLanguageCode") var openRouterLanguageCode: String = "en"
+    @AppStorage("openRouterLanguageCode") private var openRouterLanguageCodeRaw: String = "en"
+    /// For all models that can do it.
+    @AppStorage("removesFillerWords") var removesFillerWords: Bool = true
+    /// One term per line.
+    @AppStorage("customWords") private var customWordsRaw: String = ""
+
+    /// ISO-639-1 code; empty means automatic detection, also for a language
+    /// that the selected model doesn't support.
+    var openRouterLanguageCode: String {
+        get {
+            openRouterModel.languages.contains { $0.code == openRouterLanguageCodeRaw } ? openRouterLanguageCodeRaw : ""
+        }
+        set { openRouterLanguageCodeRaw = newValue }
+    }
+
+    var customWords: [String] {
+        get { CustomWords.parse(customWordsRaw) }
+        set { customWordsRaw = newValue.joined(separator: "\n") }
+    }
 
     var favoriteLanguageCodes: [String] {
         get { favoriteLanguageCodesRaw.split(separator: ",").map(String.init) }
@@ -101,6 +119,7 @@ final class AppState: ObservableObject {
     let recordingPlayer = RecordingPlayer()
     let updater = Updater()
     private let cohereTranscriber: CohereTranscriber
+    private let parakeetTranscriber: FluidAudioTranscriber
     private let localModels: LocalModels
     let eventTap = EventTapMonitor()
     let pillWindow = RecordingPillWindow()
@@ -126,7 +145,9 @@ final class AppState: ObservableObject {
         ModelFiles.pinVersions()
         let cohereTranscriber = CohereTranscriber()
         self.cohereTranscriber = cohereTranscriber
-        localModels = LocalModels([.localParakeet: FluidAudioTranscriber(), .localCohere: cohereTranscriber])
+        let parakeetTranscriber = FluidAudioTranscriber()
+        self.parakeetTranscriber = parakeetTranscriber
+        localModels = LocalModels([.localParakeet: parakeetTranscriber, .localCohere: cohereTranscriber])
         historyStore = HistoryStore.openWithRecovery()
         MicrophoneDevice.onDevicesChanged { [weak self] in
             self?.refreshMicrophoneSelection()
@@ -748,8 +769,10 @@ final class AppState: ObservableObject {
                 XAITranscriber(
                     apiKey: try APIKeyStore.xai.load() ?? "",
                     config: XAITranscriptionConfig(
-                        languageCode: xaiLanguageCode,
-                        formatText: xaiFormatText,
+                        languageCode: xaiLanguageCode.isEmpty ? nil : xaiLanguageCode,
+                        formatText: grokFormatsNumbers,
+                        removesFillerWords: removesFillerWords,
+                        customWords: customWords,
                         cleanupLevel: xaiCleanupLevel
                     )
                 )
@@ -760,7 +783,10 @@ final class AppState: ObservableObject {
                     apiKey: try APIKeyStore.openRouter.load() ?? "",
                     config: OpenRouterTranscriptionConfig(
                         model: openRouterModel,
-                        languageCode: openRouterLanguageCode.isEmpty ? nil : openRouterLanguageCode
+                        languageCode: openRouterLanguageCode.isEmpty ? nil : openRouterLanguageCode,
+                        formatText: grokFormatsNumbers,
+                        removesFillerWords: removesFillerWords,
+                        customWords: customWords
                     )
                 )
             }
@@ -785,13 +811,19 @@ final class AppState: ObservableObject {
             case let .fallbackToLocal(notice):
                 AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to a local model: \(String(describing: error), privacy: .public)")
                 if let notice { AppNotification.cloudFailedFellBackToLocal(reason: notice) }
-                await cohereTranscriber.setLanguage(code: cohereLanguageCode)
+                await configureLocalModels()
                 return try await localModels.transcribe(samples, with: .defaultLocal).result
             case .fail:
                 AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed and local model is not downloaded; surfacing error: \(String(describing: error), privacy: .public)")
                 throw error
             }
         }
+    }
+
+    /// Both, because either may step in for the other or for a cloud provider.
+    private func configureLocalModels() async {
+        await cohereTranscriber.configure(languageCode: cohereLanguageCode, removesFillerWords: removesFillerWords)
+        await parakeetTranscriber.setCustomWords(customWords)
     }
 
     private func transcribeLocally(
@@ -804,8 +836,7 @@ final class AppState: ObservableObject {
             let download = startLocalModelDownload(provider)
             if await !localModels.isAnyDownloaded() { try await download.value }
         }
-        // Cohere may also step in for Parakeet.
-        await cohereTranscriber.setLanguage(code: cohereLanguageCode)
+        await configureLocalModels()
         let (result, used) = try await localModels.transcribe(samples, with: provider)
         if used == provider {
             setLocalModelState(.ready, for: provider)

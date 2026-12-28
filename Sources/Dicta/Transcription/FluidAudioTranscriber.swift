@@ -4,9 +4,14 @@ import FluidAudio
 actor FluidAudioTranscriber: LocalTranscriber {
     private let files: ModelFiles
     private var manager: AsrManager?
+    private var customWords: [CustomVocabularyTerm] = []
 
     init(files: ModelFiles = .parakeet) {
         self.files = files
+    }
+
+    func setCustomWords(_ words: [String]) {
+        customWords = words.map { CustomVocabularyTerm(text: $0) }
     }
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
@@ -18,6 +23,7 @@ actor FluidAudioTranscriber: LocalTranscriber {
         if padded.count < minimumSamples {
             padded.append(contentsOf: repeatElement(0, count: minimumSamples - padded.count))
         }
+        await manager.setCustomVocabulary(customWords)
         var decoderState = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(padded, decoderState: &decoderState)
         return TranscriptionResult(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines))
