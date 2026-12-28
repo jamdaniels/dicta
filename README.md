@@ -7,7 +7,7 @@
 <p align="center">A menu bar app that types what you say, in any Mac app.</p>
 
 <p align="center">
-  <img src="assets/screenshot.png" width="640" alt="Dicta's Overview, with words today, a 30-day heat map and time saved">
+  <img src="assets/screenshot.png" width="640" alt="Dicta's Overview, with words today, a calendar of the month and time saved">
 </p>
 
 ## Install
