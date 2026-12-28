@@ -10,12 +10,12 @@ struct DictaApp: App {
         MenuBarExtra {
             Button("Open") { state.openMainWindow(at: .overview) }
             Button("History") { state.openMainWindow(at: .history) }
-            Button("Settings…") { state.openMainWindow(at: .settings) }
-                .keyboardShortcut(",")
-            Divider()
             MicrophonePicker(state: state)
             Divider()
             UpdateButton(updater: state.updater)
+            Button("Settings…") { state.openMainWindow(at: .settings) }
+                .keyboardShortcut(",")
+            Divider()
             Button("Quit") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
