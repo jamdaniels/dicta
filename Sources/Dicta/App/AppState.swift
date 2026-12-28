@@ -252,14 +252,11 @@ final class AppState: ObservableObject {
     }
 
     /// Downloads and loads the selected model, reporting progress via
-    /// `modelState`. Safe to call repeatedly; concurrent calls share one task.
+    /// `modelState`. Only for the buttons in Settings: nothing downloads a
+    /// model by itself.
     func downloadModel() {
-        startLocalModelDownload(transcriptionProvider)
-    }
-
-    @discardableResult
-    private func startLocalModelDownload(_ provider: TranscriptionProvider) -> Task<Void, Error> {
-        if let task = modelDownloadTasks[provider] { return task }
+        let provider = transcriptionProvider
+        guard modelDownloadTasks[provider] == nil else { return }
         setLocalModelState(.preparing, for: provider)
         let task = Task {
             defer { modelDownloadTasks[provider] = nil }
@@ -274,7 +271,6 @@ final class AppState: ObservableObject {
             }
         }
         modelDownloadTasks[provider] = task
-        return task
     }
 
     private func downloadAndLoad(_ provider: TranscriptionProvider) async throws {
@@ -603,6 +599,12 @@ final class AppState: ObservableObject {
             openMainWindow()
             return
         }
+        // Before recording something that nothing can transcribe.
+        if transcriptionProvider.isLocal, modelState == .notDownloaded, !ModelFiles.isAnyModelDownloaded {
+            openSettings(.transcription)
+            openMainWindow()
+            return
+        }
         // Show the indicator right away; the microphone opens in the background
         // and the cue plays once it is actually capturing.
         recordingSession += 1
@@ -831,10 +833,12 @@ final class AppState: ObservableObject {
         samples: [Float]
     ) async throws -> TranscriptionResult {
         if await !localModels.isDownloaded(provider) {
-            // Settings shows the progress. Only wait for it if there is no
-            // other model to use meanwhile.
-            let download = startLocalModelDownload(provider)
-            if await !localModels.isAnyDownloaded() { try await download.value }
+            // Settings shows a running download. Only wait for it if there is
+            // no other model to use meanwhile.
+            if await !localModels.isAnyDownloaded() {
+                guard let download = modelDownloadTasks[provider] else { throw LocalModels.ModelError.notDownloaded }
+                try await download.value
+            }
         }
         await configureLocalModels()
         let (result, used) = try await localModels.transcribe(samples, with: provider)
@@ -842,7 +846,7 @@ final class AppState: ObservableObject {
             setLocalModelState(.ready, for: provider)
             announcedLocalFallback = nil
         } else if modelDownloadTasks[provider] == nil {
-            // Otherwise the download failed, which is already shown.
+            // Otherwise Settings already shows that it isn't downloaded.
             if await localModels.isDownloaded(provider) {
                 setLocalModelState(.failed(Self.friendlyMessage(for: LocalModels.ModelError.loadFailed)), for: provider)
             }
@@ -892,7 +896,8 @@ final class AppState: ObservableObject {
         if let modelError = error as? LocalModels.ModelError {
             switch modelError {
             case .loadFailed, .filesDamaged: return "The transcription model couldn't be loaded"
-            case .notDownloaded, .downloadFailed: return "Model download failed — check your connection"
+            case .notDownloaded: return "Download the model in Settings first"
+            case .downloadFailed: return "Model download failed — check your connection"
             }
         }
         let description = String(describing: error)

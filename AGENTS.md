@@ -38,7 +38,7 @@ Don't use `AVAudioEngine` (or `AVCaptureSession`) to record the microphone, even
 
 ## Local Model
 
-The first transcription downloads Cohere Transcribe 2 Nano (`FluidInference/cohere-transcribe-2.0-nano-coreml`), the default, through FluidAudio. After that, transcription runs locally. Parakeet (`FluidInference/parakeet-tdt-0.6b-v3-coreml`) is the second local model. Only one of them is in memory at a time.
+Cohere Transcribe 2 Nano (`FluidInference/cohere-transcribe-2.0-nano-coreml`), the default, is downloaded through FluidAudio. After that, transcription runs locally. A download only starts when the user clicks Download Model or Retry in Settings, never by choosing a model or dictating. Parakeet (`FluidInference/parakeet-tdt-0.6b-v3-coreml`) is the second local model. Only one of them is in memory at a time.
 
 `ModelFiles` pins the version of each model and the SHA-256 of every file, and Dicta refuses to load anything else. To move to a newer version, change the revision and checksums together. Check this when updating FluidAudio too, because it may ask for other files.
 

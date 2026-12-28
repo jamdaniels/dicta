@@ -33,6 +33,10 @@ struct ModelFiles: Sendable {
         }
     }
 
+    static var isAnyModelDownloaded: Bool {
+        [parakeet, cohere].contains { $0.exist(in: $0.directory) }
+    }
+
     func verify(in directory: URL) throws {
         for (path, checksum) in checksums {
             let data = try Data(contentsOf: directory.appendingPathComponent(path), options: .alwaysMapped)
