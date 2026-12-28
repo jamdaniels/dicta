@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// The history window as a small calendar, colored by words per day.
+/// The current month as a small calendar, colored by words per day. The grid
+/// always has the same size; faint days of the months around fill it up.
 struct HeatMap: View {
+    let today: Date
+    /// The history window, oldest first. Older days are no longer known.
     let days: [HistoryStore.DayTotal]
     let onSelect: (Date) -> Void
 
@@ -22,9 +25,15 @@ struct HeatMap: View {
     private static let cellSize: CGFloat = 28
     private static let spacing: CGFloat = 4
     private static let labelHeight: CGFloat = 14
+    private static let rows = 6
+    /// For days outside the month. Lower for days with a color, or a busy one
+    /// would look like a quiet day of this month.
+    private static let outsideOpacity = (empty: 0.3, colored: 0.16)
     private static let width = cellSize * 7 + spacing * 6
 
     var body: some View {
+        let dates = Self.dates(aroundMonthOf: today, calendar: calendar)
+        let words = Dictionary(uniqueKeysWithValues: days.map { ($0.date, $0.words) })
         LazyVGrid(
             columns: Array(repeating: GridItem(.fixed(Self.cellSize), spacing: Self.spacing), count: 7),
             spacing: Self.spacing
@@ -36,15 +45,25 @@ struct HeatMap: View {
                     .frame(height: Self.labelHeight)
                     .accessibilityHidden(true)
             }
-            ForEach(0..<leadingBlanks, id: \.self) { _ in
-                Color.clear.frame(height: Self.cellSize)
-            }
-            ForEach(days) { day in
-                cell(for: day)
+            ForEach(dates, id: \.self) { date in
+                cell(for: HistoryStore.DayTotal(date: date, words: words[date] ?? 0))
             }
         }
         .frame(width: Self.width)
-        .overlay { tooltip }
+        .overlay { tooltip(dates: dates, words: words) }
+    }
+
+    /// The days of six full weeks, placed so that the four in the middle hold as
+    /// much of the month as possible.
+    static func dates(aroundMonthOf day: Date, calendar: Calendar) -> [Date] {
+        guard let month = calendar.dateInterval(of: .month, for: day)?.start,
+              let length = calendar.range(of: .day, in: .month, for: day)?.count else { return [] }
+        var leading = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
+        // Starting in the second row leaves `leading` days of the middle rows to
+        // the previous month; starting in the first leaves `35 - leading - length`
+        // to the next one.
+        if leading <= 35 - leading - length { leading += 7 }
+        return (0..<rows * 7).compactMap { calendar.date(byAdding: .day, value: $0 - leading, to: month) }
     }
 
     private func cell(for day: HistoryStore.DayTotal) -> some View {
@@ -52,6 +71,7 @@ struct HeatMap: View {
             onSelect(day.date)
         } label: {
             background(for: day)
+                .opacity(opacity(of: day))
                 .overlay {
                     if hoveredDay == day.date {
                         RoundedRectangle(cornerRadius: 5)
@@ -74,13 +94,13 @@ struct HeatMap: View {
 
     /// Drawn here because the system tooltip only appears after a delay, which
     /// makes comparing days tedious.
-    @ViewBuilder private var tooltip: some View {
-        if let index = days.firstIndex(where: { $0.date == hoveredDay }) {
-            let position = leadingBlanks + index
+    @ViewBuilder private func tooltip(dates: [Date], words: [Date: Int]) -> some View {
+        if let position = dates.firstIndex(where: { $0 == hoveredDay }) {
+            let date = dates[position]
             let step = Self.cellSize + Self.spacing
             let x = CGFloat(position % 7) * step + Self.cellSize / 2
             let rowTop = Self.labelHeight + Self.spacing + CGFloat(position / 7) * step
-            Text(description(of: days[index]))
+            Text(description(of: HistoryStore.DayTotal(date: date, words: words[date] ?? 0)))
                 .font(.caption)
                 .monospacedDigit()
                 .fixedSize()
@@ -106,8 +126,17 @@ struct HeatMap: View {
         }
     }
 
+    private func opacity(of day: HistoryStore.DayTotal) -> Double {
+        if calendar.isDate(day.date, equalTo: today, toGranularity: .month) { return 1 }
+        return day.words == 0 ? Self.outsideOpacity.empty : Self.outsideOpacity.colored
+    }
+
     private func description(of day: HistoryStore.DayTotal) -> String {
         let date = day.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        if day.date > today { return date }
+        if let oldest = days.first?.date, day.date < oldest {
+            return "\(date): Older than \(HistoryStore.retentionDays) days"
+        }
         return "\(date): \(day.words == 0 ? "No dictations" : wordCountLabel(day.words))"
     }
 
@@ -115,10 +144,5 @@ struct HeatMap: View {
         let symbols = calendar.veryShortStandaloneWeekdaySymbols
         let first = calendar.firstWeekday - 1
         return Array(symbols[first...] + symbols[..<first])
-    }
-
-    private var leadingBlanks: Int {
-        guard let first = days.first else { return 0 }
-        return (calendar.component(.weekday, from: first.date) - calendar.firstWeekday + 7) % 7
     }
 }

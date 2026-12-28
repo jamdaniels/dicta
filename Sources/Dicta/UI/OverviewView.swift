@@ -19,8 +19,8 @@ private struct OverviewContent: View {
                 VStack(spacing: 14) {
                     HStack(spacing: 14) {
                         todayTile
-                        Tile(title: "Last \(HistoryStore.retentionDays) days") {
-                            HeatMap(days: stats.days) { state.openHistory(on: $0) }
+                        Tile(title: today.formatted(.dateTime.month(.wide))) {
+                            HeatMap(today: today, days: stats.days) { state.openHistory(on: $0) }
                         }
                         .fixedSize(horizontal: true, vertical: false)
                         // The heat map's tooltip can reach over the tile next to it.
@@ -45,6 +45,8 @@ private struct OverviewContent: View {
             refresh()
         }
     }
+
+    private var today: Date { stats.days.last?.date ?? Calendar.current.startOfDay(for: Date()) }
 
     private var todayTile: some View {
         Tile(title: "Words today") {

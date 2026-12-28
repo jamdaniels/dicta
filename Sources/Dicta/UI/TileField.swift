@@ -1,9 +1,12 @@
 import SwiftUI
 
 /// Decorative tiles that fade out from the top right corner and get a
-/// little stronger around the pointer.
+/// little stronger around the pointer, and now and then by themselves.
 struct TileField: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pointer: CGPoint?
+    /// The tiles that are lighting up by themselves.
+    @State private var twinkling: Set<Int> = []
 
     private static let count = 10
     private static let tileSize: CGFloat = 14
@@ -11,15 +14,12 @@ struct TileField: View {
     private static let reach: CGFloat = 58
     private static let size = step * CGFloat(count) - (step - tileSize)
 
+    private static let visible = (0..<count * count).filter { presence(column: $0 % count, row: $0 / count) > 0 }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(0..<Self.count * Self.count, id: \.self) { index in
-                let column = index % Self.count
-                let row = index / Self.count
-                let presence = Self.presence(column: column, row: row)
-                if presence > 0 {
-                    tile(column: column, row: row, presence: presence)
-                }
+            ForEach(Self.visible, id: \.self) { index in
+                tile(column: index % Self.count, row: index / Self.count, isTwinkling: twinkling.contains(index))
             }
         }
         .frame(width: Self.size, height: Self.size, alignment: .topLeading)
@@ -31,16 +31,30 @@ struct TileField: View {
             }
         }
         .accessibilityHidden(true)
+        .task(id: reduceMotion) {
+            twinkling = []
+            while !reduceMotion, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(.random(in: 0.8...2)))
+                // The next pick replaces this one, so these fade out as others come up.
+                twinkling = Set(Self.visible.shuffled().prefix(.random(in: 1...4)))
+            }
+        }
     }
 
-    private func tile(column: Int, row: Int, presence: Double) -> some View {
+    private func tile(column: Int, row: Int, isTwinkling: Bool) -> some View {
+        let presence = Self.presence(column: column, row: row)
         let glow = glow(column: column, row: row)
         return RoundedRectangle(cornerRadius: 3)
             .fill(Color.dictaLavender.opacity(presence * 0.42 + glow * 0.18))
-            .frame(width: Self.tileSize, height: Self.tileSize)
-            .offset(x: CGFloat(column) * Self.step, y: CGFloat(row) * Self.step)
             // Reacts at once but fades slowly, so the pointer leaves a faint trail.
             .animation(.easeOut(duration: glow > 0 ? 0.12 : 0.7), value: glow)
+            .overlay {
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color.dictaLavender.opacity(isTwinkling ? 0.16 : 0))
+                    .animation(.easeInOut(duration: 1.4), value: isTwinkling)
+            }
+            .frame(width: Self.tileSize, height: Self.tileSize)
+            .offset(x: CGFloat(column) * Self.step, y: CGFloat(row) * Self.step)
     }
 
     /// 0 to 1, by how close the pointer is to the tile.

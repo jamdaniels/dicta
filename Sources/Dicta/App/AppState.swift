@@ -148,7 +148,12 @@ final class AppState: ObservableObject {
         let parakeetTranscriber = FluidAudioTranscriber()
         self.parakeetTranscriber = parakeetTranscriber
         localModels = LocalModels([.localParakeet: parakeetTranscriber, .localCohere: cohereTranscriber])
+        #if DEBUG
+        let mockHistory = MockHistory.isEnabled ? try? MockHistory.makeStore() : nil
+        historyStore = mockHistory ?? HistoryStore.openWithRecovery()
+        #else
         historyStore = HistoryStore.openWithRecovery()
+        #endif
         MicrophoneDevice.onDevicesChanged { [weak self] in
             self?.refreshMicrophoneSelection()
         }
