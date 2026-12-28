@@ -6,6 +6,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case transcription = "Transcription"
     case history = "History"
     case permissions = "Permissions"
+    case updates = "Updates"
 
     var id: String { rawValue }
 
@@ -16,6 +17,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .transcription: return "waveform"
         case .history: return "clock"
         case .permissions: return "checkmark.shield"
+        case .updates: return "arrow.down.circle"
         }
     }
 }
@@ -24,7 +26,7 @@ struct SettingsView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        SettingsContent(state: state, permissions: state.permissions, history: state.historyStore)
+        SettingsContent(state: state, permissions: state.permissions, history: state.historyStore, updater: state.updater)
     }
 }
 
@@ -32,6 +34,7 @@ private struct SettingsContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
     @ObservedObject var history: HistoryStore
+    @ObservedObject var updater: Updater
     @State private var confirmsHistoryDeletion = false
     @State private var historyError: String?
     @State private var showingAPIKeySheet = false
@@ -48,6 +51,7 @@ private struct SettingsContent: View {
                     case .transcription: transcriptionSection
                     case .history: historySection
                     case .permissions: permissionsSection
+                    case .updates: updatesSection
                     }
                 }
                 .formStyle(.grouped)
@@ -64,7 +68,7 @@ private struct SettingsContent: View {
 
     private var sidebar: some View {
         List(selection: $state.selectedSettingsPane) {
-            ForEach(SettingsPane.allCases) { pane in
+            ForEach(SettingsPane.allCases.filter { $0 != .updates || updater.isAvailable }) { pane in
                 // Not a Label: that lines the icon up with the first line of text.
                 HStack(spacing: 8) {
                     Image(systemName: pane.systemImage)
@@ -114,12 +118,14 @@ private struct SettingsContent: View {
             return state.savesHistory ? "Last \(HistoryStore.retentionDays) days" : "Off"
         case .permissions:
             return permissions.allGranted ? "All granted" : "\(permissions.missingCount) missing"
+        case .updates:
+            return updater.availableVersion.map { "\($0) available" } ?? "Version \(Updater.currentVersion)"
         }
     }
 
     private func needsAttention(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .dictation, .history:
+        case .dictation, .history, .updates:
             return false
         case .audio:
             return state.microphones.isEmpty
@@ -237,6 +243,24 @@ private struct SettingsContent: View {
             Text("Permissions")
         } footer: {
             Text("Dicta needs \(Permission.accessibilityIsOverride ? "these" : "all three") to record, observe the hotkey, and insert text.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var updatesSection: some View {
+        Section {
+            Toggle("Check for updates automatically", isOn: Binding(
+                get: { updater.checksAutomatically },
+                set: { updater.setChecksAutomatically($0) }
+            ))
+            .tint(Color.dictaLavender)
+            LabeledContent("Version \(Updater.currentVersion)") {
+                UpdateButton(updater: updater)
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text("Asks GitHub for a new version once a day.")
                 .foregroundStyle(.secondary)
         }
     }

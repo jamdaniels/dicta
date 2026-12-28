@@ -18,7 +18,13 @@ If `swift test` fails with `no such module 'Testing'`, the active developer dire
 
 Use `./script/build_and_run.sh` for local app launches. It quits the installed Dicta, stages the debug build as `dist/Dicta Dev.app`, signs it with your Developer ID when available, and opens the bundle so macOS permissions attach to the app instead of a bare SwiftPM executable. Dicta Dev has its own bundle identifier, permissions, settings, history, models and API keys, so nothing is shared with the installed Dicta.
 
-Use `./script/install.sh` to build the release app and install it in `/Applications`. `./script/release.sh` creates a signed and notarized `dist/Dicta.dmg`; it does not publish anything. Don't leave a `dist/Dicta.app` behind, because launchers list it as a second Dicta.
+Use `./script/install.sh` to build the release app and install it in `/Applications`. `./script/release.sh [notes.md]` creates a signed and notarized `dist/Dicta.dmg` and its update feed `dist/appcast.xml`; it does not publish anything. Don't leave a `dist/Dicta.app` behind, because launchers list it as a second Dicta.
+
+## Updates
+
+Dicta updates itself with Sparkle. The installed app reads `appcast.xml` from the latest GitHub release, so every release needs both files from `release.sh`, and the repository must be public. For a release, raise only `CFBundleShortVersionString` in `Resources/Info.plist`.
+
+Updates are signed with a key in the keychain (account `dicta`), whose public half is `SUPublicEDKey` in `Info.plist`. Without that entry the app has no updater, which is why `build_app.sh` strips it from Dicta Dev. Keep the bundle identifier and the Developer ID team, or an update loses the user's macOS permissions.
 
 ## Permissions
 

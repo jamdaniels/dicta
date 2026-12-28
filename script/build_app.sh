@@ -44,6 +44,14 @@ cp "$ROOT_DIR/Resources/Info.plist" "$INFO_PLIST"
 plutil -replace CFBundleName -string "$APP_NAME" "$INFO_PLIST"
 plutil -replace CFBundleExecutable -string "$APP_NAME" "$INFO_PLIST"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$INFO_PLIST"
+# One version number to raise per release. Sparkle compares this one.
+VERSION="$(plutil -extract CFBundleShortVersionString raw "$INFO_PLIST")"
+plutil -replace CFBundleVersion -string "$VERSION" "$INFO_PLIST"
+if [ "$CONFIG" = "debug" ]; then
+  # Without them there is no updater, or it would replace Dicta Dev with Dicta.
+  plutil -remove SUFeedURL "$INFO_PLIST"
+  plutil -remove SUPublicEDKey "$INFO_PLIST" >/dev/null 2>&1 || true
+fi
 cp "$ROOT_DIR/Resources/Dicta.icns" "$APP_RESOURCES/"
 cp "$ROOT_DIR"/Resources/cue-*.wav "$APP_RESOURCES/"
 cp "$ROOT_DIR/Resources/ThirdPartyNotices.txt" "$APP_RESOURCES/"
@@ -66,6 +74,12 @@ fi
 # By name, because .build can still hold bundles of packages no longer used.
 cp -R "$(dirname "$BUILD_BINARY")/GRDB_GRDB.bundle" "$APP_RESOURCES/"
 
+# Only sandboxed apps need Sparkle's XPC services.
+SPARKLE="$APP_CONTENTS/Frameworks/Sparkle.framework"
+mkdir -p "$APP_CONTENTS/Frameworks"
+ditto "$(dirname "$BUILD_BINARY")/Sparkle.framework" "$SPARKLE"
+rm -rf "$SPARKLE/XPCServices" "$SPARKLE/Versions/B/XPCServices"
+
 # Sign with a stable identity when available so TCC permissions (microphone,
 # accessibility, input monitoring) survive rebuilds. Ad-hoc signatures get a
 # new identity on every build, which resets the permission grants.
@@ -74,13 +88,17 @@ if [ -z "$CODESIGN_IDENTITY" ]; then
   CODESIGN_IDENTITY="-"
   echo "warning: no signing identity found, ad-hoc signing (permissions reset on each rebuild)" >&2
 fi
-SIGN_FLAGS=(--force --sign "$CODESIGN_IDENTITY" --identifier "$BUNDLE_ID")
-if [ "$CONFIG" = "release" ]; then
+SIGN_FLAGS=(--force --sign "$CODESIGN_IDENTITY")
+APP_SIGN_FLAGS=(--identifier "$BUNDLE_ID")
+# With an ad-hoc signature the hardened runtime would refuse to load Sparkle.
+if [ "$CONFIG" = "release" ] && [ "$CODESIGN_IDENTITY" != "-" ]; then
   # Notarization requires the hardened runtime, which blocks the microphone
   # unless the audio-input entitlement is present.
-  SIGN_FLAGS+=(--options runtime --entitlements "$ROOT_DIR/Resources/Dicta.entitlements")
-  if [ "$CODESIGN_IDENTITY" != "-" ]; then
-    SIGN_FLAGS+=(--timestamp)
-  fi
+  SIGN_FLAGS+=(--options runtime --timestamp)
+  APP_SIGN_FLAGS+=(--entitlements "$ROOT_DIR/Resources/Dicta.entitlements")
 fi
-/usr/bin/codesign "${SIGN_FLAGS[@]}" "$APP_BUNDLE" >/dev/null
+# From the inside out, as Sparkle documents, instead of with --deep.
+for item in "$SPARKLE/Versions/B/Autoupdate" "$SPARKLE/Versions/B/Updater.app" "$SPARKLE"; do
+  /usr/bin/codesign "${SIGN_FLAGS[@]}" "$item" >/dev/null
+done
+/usr/bin/codesign "${SIGN_FLAGS[@]}" "${APP_SIGN_FLAGS[@]}" "$APP_BUNDLE" >/dev/null

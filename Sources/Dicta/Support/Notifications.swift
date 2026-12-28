@@ -16,6 +16,13 @@ enum AppNotification {
         )
     }
 
+    static func updateAvailable(version: String) {
+        post(
+            title: "Dicta \(version) is available",
+            body: "Install it from the menu bar icon."
+        )
+    }
+
     /// Asks for permission the first time there is something to say.
     private static func post(title: String, body: String) {
         let content = UNMutableNotificationContent()

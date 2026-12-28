@@ -96,6 +96,7 @@ final class AppState: ObservableObject {
     let pasteService = PasteService()
     let historyStore: HistoryStore
     let recordingPlayer = RecordingPlayer()
+    let updater = Updater()
     private let cohereTranscriber: CohereTranscriber
     private let localModels: LocalModels
     let eventTap = EventTapMonitor()
@@ -181,6 +182,7 @@ final class AppState: ObservableObject {
     }
 
     func startServices() {
+        updater.start()
         pillWindow.prepare()
         eventTap.start()
         // The tap can't be created until both permissions are granted, so try

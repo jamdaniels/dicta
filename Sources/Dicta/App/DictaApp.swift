@@ -15,6 +15,7 @@ struct DictaApp: App {
             Divider()
             MicrophonePicker(state: state)
             Divider()
+            UpdateButton(updater: state.updater)
             Button("Quit") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
@@ -44,6 +45,7 @@ struct DictaApp: App {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(replacing: .appInfo) {
                 Button("About Dicta") { AboutPanel.show() }
+                UpdateButton(updater: state.updater)
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { state.openMainWindow(at: .settings) }
