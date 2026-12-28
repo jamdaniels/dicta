@@ -2,7 +2,8 @@ import SwiftUI
 
 extension View {
     /// Shows what Dicta still needs in a popover from the title bar, so the
-    /// window's content never moves. The title bar button stays until it's done.
+    /// window's content never moves. The title bar button stays until it's done,
+    /// except in Settings.
     func setupStatus(state: AppState) -> some View {
         modifier(SetupStatus(state: state, permissions: state.permissions))
     }
@@ -17,7 +18,8 @@ private struct SetupStatus: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if !notices.isEmpty {
+                // Settings already shows all of this in its sidebar and panes.
+                if !notices.isEmpty, state.selectedSection != .settings {
                     ToolbarItem(placement: .primaryAction) {
                         Button { isPresented.toggle() } label: {
                             if needsAction {

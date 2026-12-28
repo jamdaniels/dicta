@@ -413,7 +413,13 @@ private struct SettingsContent: View {
                         .progressViewStyle(.linear)
                         .frame(width: 120)
                         .animation(.easeInOut, value: progress)
-                    Text(progress, format: .percent.precision(.fractionLength(0)))
+                    // As wide as "100%" from the start, so the bar stays put.
+                    Text(1.0, format: .percent.precision(.fractionLength(0)))
+                        .hidden()
+                        .overlay(alignment: .trailing) {
+                            Text(progress, format: .percent.precision(.fractionLength(0)))
+                                .fixedSize()
+                        }
                         .font(.callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
