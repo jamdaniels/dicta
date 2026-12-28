@@ -44,7 +44,11 @@ mkdir -p "$STAGE"
 # Move instead of copy, so launchers only find the installed app.
 mv dist/Dicta.app "$STAGE/Dicta.app"
 ln -s /Applications "$STAGE/Applications"
-diskutil image create from --format UDZO --volumeName Dicta "$STAGE" "$DMG" >/dev/null
+# The window's size and icon positions, as Finder saves them. To change them, lay
+# out the window of a writable image and copy its .DS_Store.
+cp Resources/dmg-window.DS_Store "$STAGE/.DS_Store"
+# Not diskutil, which leaves out .DS_Store.
+hdiutil create -volname Dicta -srcfolder "$STAGE" -fs APFS -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
 codesign --sign "$IDENTITY" --timestamp "$DMG"
 
