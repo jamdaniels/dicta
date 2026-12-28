@@ -12,7 +12,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .general: return "gearshape"
-        case .dictation: return "keyboard"
+        case .dictation: return "mic"
         case .transcription: return "waveform"
         case .history: return "clock"
         case .permissions: return "checkmark.shield"
