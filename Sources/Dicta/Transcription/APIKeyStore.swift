@@ -7,8 +7,8 @@ struct APIKeyStore: Sendable {
         case invalidStoredData
     }
 
-    static let xai = APIKeyStore(service: "com.jamdaniels.dicta.xai")
-    static let openRouter = APIKeyStore(service: "com.jamdaniels.dicta.openrouter")
+    static let xai = APIKeyStore(service: "\(AppIdentity.bundleID).xai")
+    static let openRouter = APIKeyStore(service: "\(AppIdentity.bundleID).openrouter")
 
     static let unreadableMessage = "Could not read saved API key"
 

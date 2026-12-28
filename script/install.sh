@@ -8,6 +8,8 @@ INSTALLED_APP="/Applications/Dicta.app"
 
 "$ROOT_DIR/script/build_app.sh" release
 
+# Quit Dicta Dev too, or both would react to the hotkey.
+pkill -x "Dicta Dev" >/dev/null 2>&1 || true
 pkill -x Dicta >/dev/null 2>&1 || true
 while pgrep -x Dicta >/dev/null; do sleep 0.2; done
 

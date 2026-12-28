@@ -21,7 +21,7 @@ struct DictaApp: App {
             // The icon stays constant while recording — macOS already shows its
             // own microphone indicator in the menu bar.
             Image(nsImage: MenuBarIcon.buddy)
-                .accessibilityLabel("Dicta")
+                .accessibilityLabel(AppIdentity.name)
                 .onAppear {
                     // The menu-bar label is the app's only persistent view; use
                     // it to start lifetime services and bridge openWindow to
@@ -34,7 +34,7 @@ struct DictaApp: App {
 
         // A single-instance Window (not WindowGroup) so launch/scene
         // restoration can't spawn a second window behind the visible one.
-        Window("Dicta", id: "main") {
+        Window(AppIdentity.name, id: "main") {
             MainWindow()
                 .environmentObject(state)
         }

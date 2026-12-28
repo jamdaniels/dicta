@@ -2,8 +2,8 @@
 set -euo pipefail
 
 MODE="${1:-run}"
-APP_NAME="Dicta"
-BUNDLE_ID="com.jamdaniels.dicta"
+APP_NAME="Dicta Dev"
+BUNDLE_ID="com.jamdaniels.dicta.dev"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
@@ -11,7 +11,9 @@ APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 APP_BINARY="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
 cd "$ROOT_DIR"
+# Quit the installed Dicta too, or both would react to the hotkey.
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+pkill -x Dicta >/dev/null 2>&1 || true
 
 "$ROOT_DIR/script/build_app.sh" debug
 

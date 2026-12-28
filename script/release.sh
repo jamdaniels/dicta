@@ -21,7 +21,8 @@ DMG="dist/Dicta.dmg"
 STAGE="dist/dmg"
 rm -rf "$STAGE" "$DMG"
 mkdir -p "$STAGE"
-ditto dist/Dicta.app "$STAGE/Dicta.app"
+# Move instead of copy, so launchers only find the installed app.
+mv dist/Dicta.app "$STAGE/Dicta.app"
 ln -s /Applications "$STAGE/Applications"
 diskutil image create from --format UDZO --volumeName Dicta "$STAGE" "$DMG" >/dev/null
 rm -rf "$STAGE"

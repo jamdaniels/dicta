@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Builds and signs dist/Dicta.app. Usage: build_app.sh [debug|release]
+# Builds and signs dist/Dicta Dev.app (debug) or dist/Dicta.app (release).
+# Usage: build_app.sh [debug|release]
 set -euo pipefail
 
 CONFIG="${1:-debug}"
+PRODUCT="Dicta"
 APP_NAME="Dicta"
 BUNDLE_ID="com.jamdaniels.dicta"
+# Debug builds are a separate app, so they never touch the installed one's
+# permissions or data. Keep in step with AppIdentity.swift.
+if [ "$CONFIG" = "debug" ]; then
+  APP_NAME="Dicta Dev"
+  BUNDLE_ID="com.jamdaniels.dicta.dev"
+fi
 MIN_SYSTEM_VERSION="14.0"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,13 +34,16 @@ SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 SWIFT_FLAGS=(--disable-keychain -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK_PATH")
 
 swift build -c "$CONFIG" "${SWIFT_FLAGS[@]}"
-BUILD_BINARY="$(swift build -c "$CONFIG" "${SWIFT_FLAGS[@]}" --show-bin-path)/$APP_NAME"
+BUILD_BINARY="$(swift build -c "$CONFIG" "${SWIFT_FLAGS[@]}" --show-bin-path)/$PRODUCT"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 cp "$BUILD_BINARY" "$APP_BINARY"
 chmod +x "$APP_BINARY"
 cp "$ROOT_DIR/Resources/Info.plist" "$INFO_PLIST"
+plutil -replace CFBundleName -string "$APP_NAME" "$INFO_PLIST"
+plutil -replace CFBundleExecutable -string "$APP_NAME" "$INFO_PLIST"
+plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$INFO_PLIST"
 cp "$ROOT_DIR/Resources/Dicta.icns" "$APP_RESOURCES/"
 cp "$ROOT_DIR"/Resources/cue-*.wav "$APP_RESOURCES/"
 cp "$ROOT_DIR/Resources/ThirdPartyNotices.txt" "$APP_RESOURCES/"
