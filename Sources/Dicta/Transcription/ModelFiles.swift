@@ -23,7 +23,7 @@ struct ModelFiles: Sendable {
         self.repo = repo
         self.revision = revision
         self.checksums = checksums
-        self.directory = directory ?? MLModelConfigurationUtils.defaultModelsDirectory(for: repo)
+        self.directory = directory ?? AppPaths.modelsDirectory.appendingPathComponent(repo.folderName, isDirectory: true)
     }
 
     /// FluidAudio only gives a file its final name once it is complete.
@@ -42,7 +42,7 @@ struct ModelFiles: Sendable {
     }
 
     func delete() {
-        ModelHub.clearCache(for: repo, directory: MLModelConfigurationUtils.defaultModelsDirectory())
+        ModelHub.clearCache(for: repo, directory: AppPaths.modelsDirectory)
     }
 
     func download(
@@ -52,7 +52,7 @@ struct ModelFiles: Sendable {
     ) async throws {
         try await ModelHub.download(
             repo,
-            to: MLModelConfigurationUtils.defaultModelsDirectory(),
+            to: AppPaths.modelsDirectory,
             variant: variant,
             additionalModelNames: additionalNames,
             // FluidAudio reports the download as the first half of the progress.

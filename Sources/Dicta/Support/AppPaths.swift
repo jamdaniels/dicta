@@ -1,3 +1,4 @@
+import FluidAudio
 import Foundation
 
 enum AppPaths {
@@ -8,5 +9,15 @@ enum AppPaths {
 
     static var historyDatabaseURL: URL {
         applicationSupportDirectory.appendingPathComponent("history.sqlite")
+    }
+
+    /// Dicta Dev keeps its own models, so trying a first launch or deleting a
+    /// model there leaves the installed Dicta's alone.
+    static var modelsDirectory: URL {
+        #if DEBUG
+        applicationSupportDirectory.appendingPathComponent("Models", isDirectory: true)
+        #else
+        MLModelConfigurationUtils.defaultModelsDirectory()
+        #endif
     }
 }
