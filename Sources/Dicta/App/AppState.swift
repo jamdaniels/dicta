@@ -48,7 +48,7 @@ final class AppState: ObservableObject {
         }
     }
     @Published var selectedSection: MainSection = .overview
-    @Published var selectedSettingsPane: SettingsPane = .dictation
+    @Published var selectedSettingsPane: SettingsPane = .general
     @Published var selectedTranscriptID: Int64?
     @Published var modelState: ModelState = .notDownloaded
     @Published var micTestState: MicTestState = .idle

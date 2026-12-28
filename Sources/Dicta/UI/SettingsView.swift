@@ -1,23 +1,23 @@
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
+    case general = "General"
     case dictation = "Dictation"
     case audio = "Audio"
     case transcription = "Transcription"
     case history = "History"
     case permissions = "Permissions"
-    case updates = "Updates"
 
     var id: String { rawValue }
 
     var systemImage: String {
         switch self {
+        case .general: return "gearshape"
         case .dictation: return "keyboard"
         case .audio: return "mic"
         case .transcription: return "waveform"
         case .history: return "clock"
         case .permissions: return "checkmark.shield"
-        case .updates: return "arrow.down.circle"
         }
     }
 }
@@ -46,12 +46,12 @@ private struct SettingsContent: View {
             GeometryReader { geometry in
                 Form {
                     switch state.selectedSettingsPane {
+                    case .general: generalSection
                     case .dictation: dictationSection
                     case .audio: audioSection
                     case .transcription: transcriptionSection
                     case .history: historySection
                     case .permissions: permissionsSection
-                    case .updates: updatesSection
                     }
                 }
                 .formStyle(.grouped)
@@ -68,7 +68,7 @@ private struct SettingsContent: View {
 
     private var sidebar: some View {
         List(selection: $state.selectedSettingsPane) {
-            ForEach(SettingsPane.allCases.filter { $0 != .updates || updater.isAvailable }) { pane in
+            ForEach(SettingsPane.allCases) { pane in
                 // Not a Label: that lines the icon up with the first line of text.
                 HStack(spacing: 8) {
                     Image(systemName: pane.systemImage)
@@ -108,6 +108,8 @@ private struct SettingsContent: View {
 
     private func summary(of pane: SettingsPane) -> String {
         switch pane {
+        case .general:
+            return updater.availableVersion.map { "\($0) available" } ?? "Version \(Updater.currentVersion)"
         case .dictation:
             return state.hotkeySpecs.map(\.displayName).joined(separator: ", ")
         case .audio:
@@ -118,14 +120,12 @@ private struct SettingsContent: View {
             return state.savesHistory ? "Last \(HistoryStore.retentionDays) days" : "Off"
         case .permissions:
             return permissions.allGranted ? "All granted" : "\(permissions.missingCount) missing"
-        case .updates:
-            return updater.availableVersion.map { "\($0) available" } ?? "Version \(Updater.currentVersion)"
         }
     }
 
     private func needsAttention(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .dictation, .history, .updates:
+        case .general, .dictation, .history:
             return false
         case .audio:
             return state.microphones.isEmpty
@@ -139,7 +139,7 @@ private struct SettingsContent: View {
         }
     }
 
-    @ViewBuilder private var dictationSection: some View {
+    private var dictationSection: some View {
         Section {
             // A plain centered HStack instead of LabeledContent: the latter
             // aligns its label to the content's first text baseline, which
@@ -165,9 +165,6 @@ private struct SettingsContent: View {
         } footer: {
             Text("Hold to dictate, or double-press for hands-free. Press Esc to cancel.")
                 .foregroundStyle(.secondary)
-        }
-        Section {
-            StartAtLoginToggle()
         }
     }
 
@@ -250,21 +247,26 @@ private struct SettingsContent: View {
         }
     }
 
-    private var updatesSection: some View {
-        Section {
-            Toggle("Check for updates automatically", isOn: Binding(
-                get: { updater.checksAutomatically },
-                set: { updater.setChecksAutomatically($0) }
-            ))
-            .tint(Color.dictaLavender)
-            LabeledContent("Version \(Updater.currentVersion)") {
-                UpdateButton(updater: updater)
+    @ViewBuilder private var generalSection: some View {
+        Section("General") {
+            StartAtLoginToggle()
+        }
+        if updater.isAvailable {
+            Section {
+                Toggle("Check for updates automatically", isOn: Binding(
+                    get: { updater.checksAutomatically },
+                    set: { updater.setChecksAutomatically($0) }
+                ))
+                .tint(Color.dictaLavender)
+                LabeledContent("Version \(Updater.currentVersion)") {
+                    UpdateButton(updater: updater)
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("Asks GitHub for a new version once a day.")
+                    .foregroundStyle(.secondary)
             }
-        } header: {
-            Text("Updates")
-        } footer: {
-            Text("Asks GitHub for a new version once a day.")
-                .foregroundStyle(.secondary)
         }
     }
 

@@ -41,7 +41,7 @@ Cohere supports 14 languages and starts with English. Parakeet detects 25 Europe
 - With Cohere or Parakeet, your audio stays on your Mac. With a cloud option, recordings go to that service, and xAI's optional **Cleanup** also sends the transcript.
 - Transcripts and recordings are kept on your Mac for 30 days, unencrypted. Turn this off or delete them in **Settings > History**.
 - API keys are stored in your Keychain. There is no tracking.
-- If you allow automatic update checks, Dicta asks GitHub for a new version once a day. Change this in **Settings > Updates**.
+- If you allow automatic update checks, Dicta asks GitHub for a new version once a day. Change this in **Settings > General**.
 
 ## Build from source
 
