@@ -139,7 +139,7 @@ private struct SettingsContent: View {
         }
     }
 
-    private var dictationSection: some View {
+    @ViewBuilder private var dictationSection: some View {
         Section {
             // A plain centered HStack instead of LabeledContent: the latter
             // aligns its label to the content's first text baseline, which
@@ -165,6 +165,9 @@ private struct SettingsContent: View {
         } footer: {
             Text("Hold to dictate, or double-press for hands-free. Press Esc to cancel.")
                 .foregroundStyle(.secondary)
+        }
+        Section {
+            StartAtLoginToggle()
         }
     }
 

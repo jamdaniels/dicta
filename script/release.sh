@@ -3,9 +3,10 @@
 # feed for it, dist/appcast.xml. Publishes nothing.
 # Usage: release.sh [release-notes.md]
 #
-# Needs a Developer ID Application certificate, and notarization credentials
-# stored once in the keychain, under this name or the one in NOTARY_PROFILE:
-#   xcrun notarytool store-credentials dicta-notary --apple-id <apple-id> --team-id <team-id>
+# Needs a Developer ID Application certificate, and notarization credentials in
+# the keychain. They belong to the Apple account, not to one app, so Bean's are
+# used unless NOTARY_PROFILE names others. To store them:
+#   xcrun notarytool store-credentials bean-notary --apple-id <apple-id> --team-id <team-id>
 # Updates are signed with a key in the keychain, created once with
 #   .build/artifacts/sparkle/Sparkle/bin/generate_keys --account dicta
 # Its public half is SUPublicEDKey in Info.plist. Keep a backup of the key.
@@ -26,7 +27,7 @@ if [ "$(plutil -extract SUPublicEDKey raw Resources/Info.plist 2>/dev/null)" != 
   exit 1
 fi
 
-PROFILE="${NOTARY_PROFILE:-dicta-notary}"
+PROFILE="${NOTARY_PROFILE:-bean-notary}"
 IDENTITY="${CODESIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"' || true)}"
 if [ -z "$IDENTITY" ]; then
