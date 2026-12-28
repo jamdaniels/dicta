@@ -4,13 +4,8 @@ import CoreAudio
 import Foundation
 
 struct AudioRecorderPolicy {
-    let maxDuration: TimeInterval
-    let sampleRate: Double
-
-    init(maxDuration: TimeInterval = 300, sampleRate: Double = 16_000) {
-        self.maxDuration = maxDuration
-        self.sampleRate = sampleRate
-    }
+    let maxDuration: TimeInterval = 300
+    let sampleRate = 16_000.0
 
     var maxSamples: Int {
         Int(maxDuration * sampleRate)
@@ -35,7 +30,7 @@ final class AudioRecorder: @unchecked Sendable {
     private var capture: MicrophoneCapture?
     private var healthTimer: (any DispatchSourceTimer)?
     private let converter = DictaAudioConverter()
-    private let policy: AudioRecorderPolicy
+    private let policy = AudioRecorderPolicy()
     private let analyzer = SpectrumAnalyzer()
 
     /// Opening and closing the input device blocks for 100 ms or more, so it
@@ -53,10 +48,6 @@ final class AudioRecorder: @unchecked Sendable {
     private var latestRMS: Float = 0
     private var latestBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
     private var didAutoStop = false
-
-    init(policy: AudioRecorderPolicy = AudioRecorderPolicy()) {
-        self.policy = policy
-    }
 
     var rmsLevel: Float {
         lock.withLock { latestRMS }

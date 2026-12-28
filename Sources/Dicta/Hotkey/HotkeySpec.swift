@@ -40,9 +40,9 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         return limited.isEmpty ? [.defaultHotkey] : limited
     }
 
-    /// Names and device-specific CGEventFlags bits (NX_DEVICE*KEYMASK) per
-    /// modifier key code, so left and right variants of the same modifier are
-    /// distinguishable in flagsChanged events.
+    /// Names and CGEventFlags bits per modifier key code. Except for Fn they are
+    /// the device-specific ones (NX_DEVICE*KEYMASK), so left and right variants
+    /// of the same modifier are distinguishable in flagsChanged events.
     private static let modifierKeys: [UInt16: (name: String, flagBit: UInt64)] = [
         54: ("Right ⌘", 0x0010),
         55: ("Left ⌘", 0x0008),
@@ -52,6 +52,7 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         60: ("Right ⇧", 0x0004),
         61: ("Right ⌥", 0x0040),
         62: ("Right ⌃", 0x2000),
+        fnKeyCode: ("Fn / Globe", CGEventFlags.maskSecondaryFn.rawValue),
     ]
 
     /// Whether the modifier key with this code is down, or nil if it isn't one.
@@ -66,8 +67,7 @@ enum HotkeySpec: Codable, Equatable, Hashable {
     /// Whether another modifier than the hotkey's own is held. Then it is part
     /// of a shortcut, not a dictation.
     static func isOtherModifierDown(than code: UInt16, flags: CGEventFlags) -> Bool {
-        if code != fnKeyCode, flags.contains(.maskSecondaryFn) { return true }
-        return modifierKeys.contains { $0.key != code && flags.rawValue & $0.value.flagBit != 0 }
+        modifierKeys.contains { $0.key != code && flags.rawValue & $0.value.flagBit != 0 }
     }
 
     /// Nil for Escape, which always cancels, and for keys that type text or
@@ -102,11 +102,7 @@ enum HotkeySpec: Codable, Equatable, Hashable {
 
     /// Whether the hotkey's key is down right now, independent of the event tap.
     var isPhysicallyDown: Bool {
-        let code: UInt16
-        switch self {
-        case .fn: code = Self.fnKeyCode
-        case let .modifierKey(key), let .key(key), let .modifiedKey(_, key): code = key
-        }
+        guard let code = keyCode ?? modifierKeyCode else { return false }
         return CGEventSource.keyState(.hidSystemState, key: code)
     }
 

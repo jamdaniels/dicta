@@ -27,17 +27,17 @@ struct ModelFiles: Sendable {
     }
 
     /// FluidAudio only gives a file its final name once it is complete.
-    func exist(in directory: URL) -> Bool {
+    var areDownloaded: Bool {
         checksums.keys.allSatisfy {
             FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path)
         }
     }
 
     static var isAnyModelDownloaded: Bool {
-        [parakeet, cohere].contains { $0.exist(in: $0.directory) }
+        all.contains(where: \.areDownloaded)
     }
 
-    func verify(in directory: URL) throws {
+    func verify() throws {
         for (path, checksum) in checksums {
             let data = try Data(contentsOf: directory.appendingPathComponent(path), options: .alwaysMapped)
             let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -66,11 +66,10 @@ struct ModelFiles: Sendable {
 
     /// Makes FluidAudio download the versions named here. Call once at launch.
     static func pinVersions() {
-        ModelRegistry.revisionOverrides = [
-            "FluidInference/parakeet-tdt-0.6b-v3-coreml": parakeet.revision,
-            "FluidInference/cohere-transcribe-2.0-nano-coreml": cohere.revision,
-        ]
+        ModelRegistry.revisionOverrides = Dictionary(uniqueKeysWithValues: all.map { ($0.repo.remotePath, $0.revision) })
     }
+
+    private static let all = [parakeet, cohere]
 
     static let parakeet = ModelFiles(
         repo: .parakeetV3,

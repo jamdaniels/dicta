@@ -18,7 +18,12 @@ struct PlaybackAudio: Sendable {
     private static let maxGain: Float = 63
 
     static func load(_ url: URL) async throws -> PlaybackAudio {
-        let samples = enhance(try RecordingFile.read(url))
+        // Moving quickly through History cancels the recordings passed by.
+        try Task.checkCancellation()
+        let recording = try RecordingFile.read(url)
+        try Task.checkCancellation()
+        let samples = enhance(recording)
+        try Task.checkCancellation()
         return PlaybackAudio(data: WAVEncoder.encodeMonoPCM16(samples: samples), levels: levels(of: samples))
     }
 

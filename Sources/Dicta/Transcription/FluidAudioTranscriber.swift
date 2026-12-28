@@ -30,14 +30,14 @@ actor FluidAudioTranscriber: LocalTranscriber {
     }
 
     func isModelDownloaded() async -> Bool {
-        files.exist(in: files.directory)
+        files.areDownloaded
     }
 
     /// `loadLocal` rather than `load`, which downloads again when loading fails
     /// and would hold up a dictation for minutes.
     func load() async throws {
         guard manager == nil else { return }
-        try files.verify(in: files.directory)
+        try files.verify()
         let manager = AsrManager()
         try await manager.loadModels(try AsrModels.loadLocal(from: files.directory, version: .v3))
         self.manager = manager

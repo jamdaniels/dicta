@@ -23,7 +23,6 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
-        let language = language
         guard let models else { throw LocalModels.ModelError.loadFailed }
         let result = try await pipeline.transcribeLong(
             audio: samples,
@@ -52,13 +51,13 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     func isModelDownloaded() async -> Bool {
-        files.exist(in: files.directory)
+        files.areDownloaded
     }
 
     func load() async throws {
         guard models == nil else { return }
+        try files.verify()
         let directory = files.directory
-        try files.verify(in: directory)
         models = try await CoherePipeline.loadModels(
             encoderDir: directory,
             decoderDir: directory,

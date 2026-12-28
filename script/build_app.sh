@@ -13,7 +13,6 @@ if [ "$CONFIG" = "debug" ]; then
   APP_NAME="Dicta Dev"
   BUNDLE_ID="com.jamdaniels.dicta.dev"
 fi
-MIN_SYSTEM_VERSION="14.0"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_BUNDLE="$ROOT_DIR/dist/$APP_NAME.app"
@@ -50,7 +49,7 @@ plutil -replace CFBundleVersion -string "$VERSION" "$INFO_PLIST"
 if [ "$CONFIG" = "debug" ]; then
   # Without them there is no updater, or it would replace Dicta Dev with Dicta.
   plutil -remove SUFeedURL "$INFO_PLIST"
-  plutil -remove SUPublicEDKey "$INFO_PLIST" >/dev/null 2>&1 || true
+  plutil -remove SUPublicEDKey "$INFO_PLIST"
 fi
 cp "$ROOT_DIR/Resources/Dicta.icns" "$APP_RESOURCES/"
 cp "$ROOT_DIR"/Resources/cue-*.wav "$APP_RESOURCES/"
@@ -66,7 +65,7 @@ fi
 if ! DEVELOPER_DIR="$ACTOOL_DEVELOPER_DIR" xcrun actool "$ROOT_DIR/Resources/Assets.xcassets" \
   --compile "$APP_RESOURCES" \
   --platform macosx \
-  --minimum-deployment-target "$MIN_SYSTEM_VERSION" \
+  --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw "$INFO_PLIST")" \
   >/dev/null 2>&1; then
   echo "warning: actool failed; app accent color will fall back to the system default" >&2
 fi

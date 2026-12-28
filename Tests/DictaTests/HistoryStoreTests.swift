@@ -33,43 +33,41 @@ import Testing
         #expect(try store.fetchRecent().map(\.text) == ["new"])
     }
 
-    @Test func deletedTranscriptsAreErasedFromTheFile() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("history.sqlite")
-        let store = try HistoryStore(url: url)
-        let now = Date()
-        for index in 0..<200 {
-            let isOld = index.isMultiple(of: 2)
-            try store.insert(
-                text: isOld ? "secretmarker \(index)" : "kept \(index)",
-                durationSec: 1,
-                createdAt: isOld ? now.addingTimeInterval(-31 * 24 * 60 * 60) : now
-            )
+    @Test func deletedTranscriptsAreErasedFromTheFile() async throws {
+        try await withTemporaryDirectory { dir in
+            let url = dir.appendingPathComponent("history.sqlite")
+            let store = try HistoryStore(url: url)
+            let now = Date()
+            for index in 0..<200 {
+                let isOld = index.isMultiple(of: 2)
+                try store.insert(
+                    text: isOld ? "secretmarker \(index)" : "kept \(index)",
+                    durationSec: 1,
+                    createdAt: isOld ? now.addingTimeInterval(-31 * 24 * 60 * 60) : now
+                )
+            }
+            #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) != nil)
+            try store.prune(now: now)
+            #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
         }
-        #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) != nil)
-        try store.prune(now: now)
-        #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
     }
 
-    @Test func deleteAllLeavesNoTranscriptsRecordingsOrCorruptCopies() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("history.sqlite")
-        try Data("not a database".utf8).write(to: url)
-        let store = HistoryStore.openWithRecovery(url: url)
-        let fileName = try RecordingFile.write(samples: Array(repeating: 0.1, count: 16_000), to: store.recordingsDirectory)
-        try store.insert(text: "secretmarker", durationSec: 1, audioFileName: fileName)
+    @Test func deleteAllLeavesNoTranscriptsRecordingsOrCorruptCopies() async throws {
+        try await withTemporaryDirectory { dir in
+            let url = dir.appendingPathComponent("history.sqlite")
+            try Data("not a database".utf8).write(to: url)
+            let store = HistoryStore.openWithRecovery(url: url)
+            let fileName = try RecordingFile.write(samples: Array(repeating: 0.1, count: 16_000), to: store.recordingsDirectory)
+            try store.insert(text: "secretmarker", durationSec: 1, audioFileName: fileName)
 
-        try store.deleteAll()
+            try store.deleteAll()
 
-        #expect(store.recent.isEmpty)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["history.sqlite"])
-        #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
-        try store.insert(text: "new", durationSec: 1)
-        #expect(store.recent.map(\.text) == ["new"])
+            #expect(store.recent.isEmpty)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["history.sqlite"])
+            #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
+            try store.insert(text: "new", durationSec: 1)
+            #expect(store.recent.map(\.text) == ["new"])
+        }
     }
 
     @Test func savedRecordingIsPlayableUntilPruned() throws {
@@ -120,69 +118,65 @@ import Testing
         #expect(try store.loadLatest(on: day)?.text == "latest")
     }
 
-    @Test func openWithRecoveryStartsFreshAndKeepsTheCorruptFile() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("history.sqlite")
-        let garbage = Data("not a database".utf8)
-        try garbage.write(to: url)
+    @Test func openWithRecoveryStartsFreshAndKeepsTheCorruptFile() async throws {
+        try await withTemporaryDirectory { dir in
+            let url = dir.appendingPathComponent("history.sqlite")
+            let garbage = Data("not a database".utf8)
+            try garbage.write(to: url)
 
-        let store = HistoryStore.openWithRecovery(url: url)
-        try store.insert(text: "recovered", durationSec: 1)
-        #expect(try store.fetchRecent().map(\.text) == ["recovered"])
+            let store = HistoryStore.openWithRecovery(url: url)
+            try store.insert(text: "recovered", durationSec: 1)
+            #expect(try store.fetchRecent().map(\.text) == ["recovered"])
 
-        let preserved = try FileManager.default.contentsOfDirectory(atPath: dir.path)
-            .filter { $0.hasPrefix("history.sqlite.corrupt-") }
-        #expect(preserved.count == 1)
-        if let name = preserved.first {
-            #expect(try Data(contentsOf: dir.appendingPathComponent(name)) == garbage)
+            let preserved = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+                .filter { $0.hasPrefix("history.sqlite.corrupt-") }
+            #expect(preserved.count == 1)
+            if let name = preserved.first {
+                #expect(try Data(contentsOf: dir.appendingPathComponent(name)) == garbage)
+            }
         }
     }
 
-    @Test func openWithRecoveryLeavesHealthyDatabaseAlone() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("history.sqlite")
-        try HistoryStore(url: url).insert(text: "existing row", durationSec: 1)
+    @Test func openWithRecoveryLeavesHealthyDatabaseAlone() async throws {
+        try await withTemporaryDirectory { dir in
+            let url = dir.appendingPathComponent("history.sqlite")
+            try HistoryStore(url: url).insert(text: "existing row", durationSec: 1)
 
-        let store = HistoryStore.openWithRecovery(url: url)
-        #expect(try store.fetchRecent().map(\.text) == ["existing row"])
-        let corrupt = try FileManager.default.contentsOfDirectory(atPath: dir.path)
-            .filter { $0.contains(".corrupt-") }
-        #expect(corrupt.isEmpty)
+            let store = HistoryStore.openWithRecovery(url: url)
+            #expect(try store.fetchRecent().map(\.text) == ["existing row"])
+            let corrupt = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+                .filter { $0.contains(".corrupt-") }
+            #expect(corrupt.isEmpty)
+        }
     }
 
-    @Test func corruptDatabaseIsPrunedLikeTheRest() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("history.sqlite")
-        try Data("not a database".utf8).write(to: url)
-        let store = HistoryStore.openWithRecovery(url: url)
+    @Test func corruptDatabaseIsPrunedLikeTheRest() async throws {
+        try await withTemporaryDirectory { dir in
+            let url = dir.appendingPathComponent("history.sqlite")
+            try Data("not a database".utf8).write(to: url)
+            let store = HistoryStore.openWithRecovery(url: url)
 
-        try store.prune()
-        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).count == 2)
-        try store.prune(now: Date().addingTimeInterval(31 * 24 * 60 * 60))
-        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["history.sqlite"])
+            try store.prune()
+            #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).count == 2)
+            try store.prune(now: Date().addingTimeInterval(31 * 24 * 60 * 60))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["history.sqlite"])
+        }
     }
 
     /// The database can be neither opened nor moved aside.
-    @Test func deleteAllCoversTheDatabaseBehindAnInMemoryStore() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-            try? FileManager.default.removeItem(at: dir)
-        }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("history.sqlite")
-        try Data("not a database".utf8).write(to: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
-        let store = HistoryStore.openWithRecovery(url: url)
+    @Test func deleteAllCoversTheDatabaseBehindAnInMemoryStore() async throws {
+        try await withTemporaryDirectory { dir in
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
+            let url = dir.appendingPathComponent("history.sqlite")
+            try Data("not a database".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+            let store = HistoryStore.openWithRecovery(url: url)
 
-        #expect(throws: (any Error).self) { try store.deleteAll() }
-        #expect(FileManager.default.fileExists(atPath: url.path))
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        try store.deleteAll()
-        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+            #expect(throws: (any Error).self) { try store.deleteAll() }
+            #expect(FileManager.default.fileExists(atPath: url.path))
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            try store.deleteAll()
+            #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+        }
     }
 }

@@ -5,12 +5,6 @@ import Testing
 @testable import Dicta
 
 @MainActor @Suite struct PastePolicyTests {
-    @Test func restoreOnlyWhenClipboardStillContainsTranscript() {
-        let policy = PastePolicy()
-        #expect(policy.shouldRestorePasteboard(expectedChangeCount: 12, currentChangeCount: 12))
-        #expect(!policy.shouldRestorePasteboard(expectedChangeCount: 12, currentChangeCount: 13))
-    }
-
     @Test func recognizesUserPasteShortcuts() {
         #expect(isUserPaste(flags: .maskCommand))
         #expect(isUserPaste(flags: [.maskCommand, .maskShift]))
@@ -57,6 +51,17 @@ import Testing
         #expect(pasteboard.string(forType: .string) == "mine")
     }
 
+    @Test func leavesNewerClipboardContentsAlone() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.setText("mine")
+        let service = PasteService(pasteboard: pasteboard, isSecureInputEnabled: { false }, pressPaste: {})
+        #expect(service.insert("transcript"))
+        pasteboard.setText("newer")
+        service.restorePendingContents()
+        #expect(pasteboard.string(forType: .string) == "newer")
+    }
+
     @Test func findsTheVKeyOfTheLayout() throws {
         #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.US")) == UInt16(kVK_ANSI_V))
         #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.Dvorak")) == UInt16(kVK_ANSI_Period))
@@ -75,6 +80,6 @@ import Testing
         flags: CGEventFlags,
         sourceUserData: Int64 = 0
     ) -> Bool {
-        PastePolicy().isUserPaste(keyCode: UInt16(keyCode), pasteKeyCode: UInt16(kVK_ANSI_V), flags: flags, sourceUserData: sourceUserData)
+        PastePolicy.isUserPaste(keyCode: UInt16(keyCode), pasteKeyCode: UInt16(kVK_ANSI_V), flags: flags, sourceUserData: sourceUserData)
     }
 }

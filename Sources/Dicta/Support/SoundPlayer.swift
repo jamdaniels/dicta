@@ -13,15 +13,7 @@ enum RecordingCue: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var displayName: String {
-        switch self {
-        case .pop: return "Pop"
-        case .marimba: return "Marimba"
-        case .droplet: return "Droplet"
-        case .glass: return "Glass"
-        case .wood: return "Wood"
-        }
-    }
+    var displayName: String { rawValue.capitalized }
 }
 
 @MainActor

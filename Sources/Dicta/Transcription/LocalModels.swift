@@ -28,11 +28,6 @@ actor LocalModels {
         await models[provider]?.isModelDownloaded() ?? false
     }
 
-    func isAnyDownloaded() async -> Bool {
-        for model in models.values where await model.isModelDownloaded() { return true }
-        return false
-    }
-
     /// Also retries a model that couldn't be loaded. Its files are only
     /// replaced if they are damaged. The model in memory stays usable meanwhile.
     func downloadAndLoad(

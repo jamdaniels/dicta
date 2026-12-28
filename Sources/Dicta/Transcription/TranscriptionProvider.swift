@@ -1,6 +1,6 @@
 import Foundation
 
-enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
+enum TranscriptionProvider: String, CaseIterable, Identifiable {
     case localCohere
     case localParakeet
     case xai
@@ -65,7 +65,7 @@ enum TranscriptionProvider: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum TranscriptionCleanupLevel: String, Codable, CaseIterable, Identifiable {
+enum TranscriptionCleanupLevel: String, CaseIterable, Identifiable {
     case none
     case light
     case readable

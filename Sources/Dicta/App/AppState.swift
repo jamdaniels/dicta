@@ -184,18 +184,15 @@ final class AppState: ObservableObject {
     /// Replaces the hotkey at `index`, ignoring duplicates of an existing one.
     func setHotkey(_ spec: HotkeySpec, at index: Int) {
         var specs = hotkeySpecs
-        guard specs.indices.contains(index) else { return }
-        guard !specs.enumerated().contains(where: { $0.offset != index && $0.element == spec }) else { return }
+        guard specs.indices.contains(index), !specs.contains(spec) else { return }
         specs[index] = spec
         hotkeySpecs = specs
     }
 
     /// Adds an additional hotkey, ignoring one already bound.
     func addHotkey(_ spec: HotkeySpec) {
-        var specs = hotkeySpecs
-        guard !specs.contains(spec) else { return }
-        specs.append(spec)
-        hotkeySpecs = specs
+        guard !hotkeySpecs.contains(spec) else { return }
+        hotkeySpecs.append(spec)
     }
 
     func removeHotkey(at index: Int) {
@@ -245,15 +242,11 @@ final class AppState: ObservableObject {
         setLocalModelState(isDownloaded || isDownloading ? .preparing : .notDownloaded, for: provider)
         guard isDownloaded, !isDownloading else { return }
         do {
-            try await loadIfSelected(provider)
+            try await localModels.prepare(provider) { [weak self] in self?.transcriptionProvider == provider }
             setLocalModelState(.ready, for: provider)
         } catch {
             setLocalModelState(.failed(Self.friendlyMessage(for: error)), for: provider)
         }
-    }
-
-    private func loadIfSelected(_ provider: TranscriptionProvider) async throws {
-        try await localModels.prepare(provider) { [weak self] in self?.transcriptionProvider == provider }
     }
 
     /// Downloads and loads the selected model, reporting progress via
@@ -285,6 +278,9 @@ final class AppState: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 switch self.modelState {
+                case let .downloading(shown) where fraction < 1 && abs(fraction - shown) < 0.002:
+                    // Too small to see, and every change updates all windows.
+                    break
                 case .preparing, .downloading:
                     self.setLocalModelState(fraction < 1 ? .downloading(progress: fraction) : .preparing, for: provider)
                 case .notDownloaded, .missingAPIKey, .ready, .failed:
@@ -767,10 +763,8 @@ final class AppState: ObservableObject {
 
     private func transcribeWithSelectedProvider(samples: [Float]) async throws -> TranscriptionResult {
         switch transcriptionProvider {
-        case .localParakeet:
-            return try await transcribeLocally(.localParakeet, samples: samples)
-        case .localCohere:
-            return try await transcribeLocally(.localCohere, samples: samples)
+        case .localParakeet, .localCohere:
+            return try await transcribeLocally(transcriptionProvider, samples: samples)
         case .xai:
             return try await transcribeInCloud(.xai, samples: samples) {
                 XAITranscriber(
@@ -813,8 +807,7 @@ final class AppState: ObservableObject {
             return result
         } catch {
             try Task.checkCancellation()
-            let isDownloaded = await localModels.isAnyDownloaded()
-            switch fallbackPolicy.decision(for: error, from: provider, isLocalModelDownloaded: isDownloaded) {
+            switch fallbackPolicy.decision(for: error, from: provider, isLocalModelDownloaded: ModelFiles.isAnyModelDownloaded) {
             case let .fallbackToLocal(notice):
                 AppLog.transcription.error("\(provider.displayName, privacy: .public) transcription failed, falling back to a local model: \(String(describing: error), privacy: .public)")
                 if let notice { AppNotification.cloudFailedFellBackToLocal(reason: notice) }
@@ -837,13 +830,11 @@ final class AppState: ObservableObject {
         _ provider: TranscriptionProvider,
         samples: [Float]
     ) async throws -> TranscriptionResult {
-        if await !localModels.isDownloaded(provider) {
-            // Settings shows a running download. Only wait for it if there is
-            // no other model to use meanwhile.
-            if await !localModels.isAnyDownloaded() {
-                guard let download = modelDownloadTasks[provider] else { throw LocalModels.ModelError.notDownloaded }
-                try await download.value
-            }
+        // Settings shows a running download. Only wait for it if there is
+        // no other model to use meanwhile.
+        if !ModelFiles.isAnyModelDownloaded {
+            guard let download = modelDownloadTasks[provider] else { throw LocalModels.ModelError.notDownloaded }
+            try await download.value
         }
         await configureLocalModels()
         let (result, used) = try await localModels.transcribe(samples, with: provider)
@@ -904,10 +895,6 @@ final class AppState: ObservableObject {
             case .notDownloaded: return "Download the model in Settings first"
             case .downloadFailed: return "Model download failed — check your connection"
             }
-        }
-        let description = String(describing: error)
-        if description.localizedCaseInsensitiveContains("invalidAudioData") {
-            return "Recording was too short to transcribe"
         }
         return "Transcription failed"
     }

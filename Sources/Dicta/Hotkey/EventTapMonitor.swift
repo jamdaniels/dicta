@@ -37,7 +37,7 @@ final class EventTapMonitor {
 
     func update(specs: [HotkeySpec]) {
         releaseActiveHotkey()
-        self.specs = HotkeySpec.normalized(specs)
+        self.specs = specs
     }
 
     /// Returns whether it is listening.
@@ -78,7 +78,7 @@ final class EventTapMonitor {
             return Unmanaged.passUnretained(event)
         }
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        if type == .keyDown, event.flags.contains(.maskCommand), PastePolicy().isUserPaste(
+        if type == .keyDown, event.flags.contains(.maskCommand), PastePolicy.isUserPaste(
             keyCode: keyCode,
             pasteKeyCode: KeyboardLayout.pasteKeyCode(),
             flags: event.flags,

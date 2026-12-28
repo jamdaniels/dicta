@@ -13,21 +13,21 @@ import Testing
     @Test func refusesChangedAndMissingFiles() async throws {
         try await withFiles { files in
             let dir = files.directory
-            #expect(!files.exist(in: dir))
-            #expect(throws: (any Error).self) { try files.verify(in: dir) }
+            #expect(!files.areDownloaded)
+            #expect(throws: (any Error).self) { try files.verify() }
 
             try write("abc", to: "a.bin", in: dir)
-            #expect(!files.exist(in: dir))
+            #expect(!files.areDownloaded)
             try write("def", to: "b.bin", in: dir)
-            #expect(files.exist(in: dir))
-            try files.verify(in: dir)
+            #expect(files.areDownloaded)
+            try files.verify()
 
             // Same size, different content.
             try write("abd", to: "a.bin", in: dir)
-            #expect(throws: ModelFiles.VerificationError.self) { try files.verify(in: dir) }
+            #expect(throws: ModelFiles.VerificationError.self) { try files.verify() }
             try write("abc", to: "a.bin", in: dir)
             try write("def!", to: "b.bin", in: dir)
-            #expect(throws: ModelFiles.VerificationError.self) { try files.verify(in: dir) }
+            #expect(throws: ModelFiles.VerificationError.self) { try files.verify() }
         }
     }
 
@@ -53,9 +53,8 @@ import Testing
 
     /// In a temporary folder, not the real models.
     private func withFiles(_ body: (ModelFiles) async throws -> Void) async throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try await body(ModelFiles(repo: .parakeetV3, revision: "", checksums: checksums, directory: dir))
+        try await withTemporaryDirectory { dir in
+            try await body(ModelFiles(repo: .parakeetV3, revision: "", checksums: checksums, directory: dir))
+        }
     }
 }

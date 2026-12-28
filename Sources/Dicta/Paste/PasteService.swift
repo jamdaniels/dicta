@@ -2,18 +2,14 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-struct PastePolicy {
-    func shouldRestorePasteboard(expectedChangeCount: Int, currentChangeCount: Int) -> Bool {
-        expectedChangeCount == currentChangeCount
-    }
-
+enum PastePolicy {
     /// Whether a key press is the user's own paste shortcut (including variants
     /// like Shift-Command-V) rather than the one Dicta synthesizes.
-    func isUserPaste(keyCode: UInt16, pasteKeyCode: UInt16, flags: CGEventFlags, sourceUserData: Int64) -> Bool {
+    static func isUserPaste(keyCode: UInt16, pasteKeyCode: UInt16, flags: CGEventFlags, sourceUserData: Int64) -> Bool {
         keyCode == pasteKeyCode
             && flags.contains(.maskCommand)
             && !flags.contains(.maskControl)
-            && sourceUserData != Self.synthesizedPasteMarker
+            && sourceUserData != synthesizedPasteMarker
     }
 
     /// Tags Dicta's own Command-V so the event tap can tell it from the user's.
@@ -25,10 +21,7 @@ final class PasteService {
     /// How long the target app gets to read the transcript. Restoring too
     /// early makes a busy app paste the old clipboard instead.
     private static let restoreDelay: Duration = .seconds(1)
-    /// Asks clipboard managers not to record the transcript (nspasteboard.org).
-    private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
-    private let policy = PastePolicy()
     private let pasteboard: NSPasteboard
     private let isSecureInputEnabled: () -> Bool
     private let pressPaste: @MainActor () -> Void
@@ -53,10 +46,8 @@ final class PasteService {
             return false
         }
         let snapshot = snapshotOfUserContents()
-        // currentHostOnly keeps the transcript off Universal Clipboard.
-        pasteboard.prepareForNewContents(with: .currentHostOnly)
-        pasteboard.setString(text, forType: .string)
-        pasteboard.setData(Data(), forType: Self.transientType)
+        pasteboard.setText(text, onlyOnThisMac: true)
+        pasteboard.setData(Data(), forType: .transient)
         let transcriptChangeCount = pasteboard.changeCount
         pendingRestore = (snapshot, transcriptChangeCount)
         pressPaste()
@@ -76,10 +67,7 @@ final class PasteService {
     func restorePendingContents() {
         guard let pending = pendingRestore else { return }
         pendingRestore = nil
-        guard policy.shouldRestorePasteboard(
-            expectedChangeCount: pending.changeCount,
-            currentChangeCount: pasteboard.changeCount
-        ) else {
+        guard pending.changeCount == pasteboard.changeCount else {
             AppLog.paste.info("pasteboard changed before restore; preserving newer contents")
             return
         }
@@ -109,6 +97,11 @@ final class PasteService {
     }
 }
 
+private extension NSPasteboard.PasteboardType {
+    /// Asks clipboard managers not to record the contents (nspasteboard.org).
+    static let transient = Self("org.nspasteboard.TransientType")
+}
+
 extension NSPasteboard {
     /// Replaces the contents with plain text. `onlyOnThisMac` keeps it off
     /// Universal Clipboard.
@@ -122,7 +115,7 @@ struct PasteboardSnapshot {
     /// How password managers mark what they copy (nspasteboard.org).
     private static let privateTypes: Set<NSPasteboard.PasteboardType> = [
         .init("org.nspasteboard.ConcealedType"),
-        .init("org.nspasteboard.TransientType"),
+        .transient,
     ]
 
     private let items: [[NSPasteboard.PasteboardType: Data]]

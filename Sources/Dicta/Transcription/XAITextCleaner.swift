@@ -73,13 +73,6 @@ struct XAITextCleaner: @unchecked Sendable {
         transcript: String,
         level: TranscriptionCleanupLevel
     ) throws -> URLRequest {
-        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
         let body = RequestBody(
             model: Self.model,
             messages: [
@@ -90,8 +83,12 @@ struct XAITextCleaner: @unchecked Sendable {
             reasoningEffort: "none",
             maxCompletionTokens: max(256, min(2_048, transcript.count / 2 + 128))
         )
-        request.httpBody = try JSONEncoder().encode(body)
-        return request
+        return CloudTranscription.postRequest(
+            endpoint: endpoint,
+            apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+            contentType: "application/json",
+            body: try JSONEncoder().encode(body)
+        )
     }
 
     private static let dictationNote =

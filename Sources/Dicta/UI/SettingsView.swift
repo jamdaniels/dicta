@@ -24,14 +24,13 @@ struct SettingsView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        SettingsContent(state: state, permissions: state.permissions, history: state.historyStore, updater: state.updater)
+        SettingsContent(state: state, permissions: state.permissions, updater: state.updater)
     }
 }
 
 private struct SettingsContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
-    @ObservedObject var history: HistoryStore
     @ObservedObject var updater: Updater
     @State private var confirmsHistoryDeletion = false
     @State private var historyError: String?
@@ -332,8 +331,7 @@ private struct SettingsContent: View {
                 if let error = status.error {
                     ErrorLabel(error)
                 } else if status.isSaved {
-                    Label("Saved", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    SuccessLabel("Saved")
                 }
                 if status.isSaved {
                     Button("Change…") { showingAPIKeySheet = true }
@@ -437,8 +435,7 @@ private struct SettingsContent: View {
                 }
             case .passed:
                 HStack(spacing: 10) {
-                    Label("Audio detected", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    SuccessLabel("Audio detected")
                     Button("Test Again") { state.runMicTest() }
                 }
             case let .failed(message):
@@ -502,8 +499,7 @@ private struct SettingsContent: View {
                         .foregroundStyle(.secondary)
                 }
             case .ready:
-                Label("Ready", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                SuccessLabel("Ready")
             case let .failed(message):
                 HStack(spacing: 10) {
                     ErrorLabel(message)
@@ -530,8 +526,7 @@ private struct SettingsContent: View {
         LabeledContent(permission.title) {
             HStack(spacing: 8) {
                 if permissions.states[permission] == .granted {
-                    Label("Granted", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    SuccessLabel("Granted")
                         .labelStyle(.titleAndIcon)
                 } else {
                     Button("Request") { permissions.request(permission) }
@@ -606,7 +601,9 @@ private struct LanguageRow: View {
 
     /// The selected language is always shown, even if it isn't a favorite.
     private var shown: [SpeechLanguage] {
-        [(code: "", name: "Automatic")] + languages.filter { favorites.contains($0.code) || $0.code == selection }
+        // Read once: both are looked up in the settings each time.
+        let favorites = favorites, selection = selection
+        return [(code: "", name: "Automatic")] + languages.filter { favorites.contains($0.code) || $0.code == selection }
     }
 
     var body: some View {
@@ -657,7 +654,7 @@ private struct LanguageRow: View {
     /// back to the first that is left.
     private func isFavorite(_ code: String) -> Binding<Bool> {
         Binding(
-            get: { shown.contains { $0.code == code } },
+            get: { favorites.contains(code) || selection == code },
             set: { isOn in
                 if isOn {
                     favorites.append(code)
@@ -710,6 +707,46 @@ private struct HotkeyListEditor: View {
     }
 }
 
+/// The frame of the sheets in Settings: what to enter, a problem with it, and
+/// Cancel next to the sheet's own Save button.
+private struct SettingsSheet<Content: View, SaveButton: View>: View {
+    let title: String
+    let note: String
+    let problem: String?
+    @ViewBuilder let content: Content
+    @ViewBuilder let saveButton: SaveButton
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            content
+
+            if let problem {
+                ErrorLabel(problem)
+                    .font(.caption)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                saveButton
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+    }
+}
+
 /// Edits the custom words, one per line.
 private struct CustomWordsSheet: View {
     @ObservedObject var state: AppState
@@ -724,42 +761,25 @@ private struct CustomWordsSheet: View {
     var body: some View {
         let words = CustomWords.parse(text)
         let problem = CustomWords.problem(with: words)
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Custom Words")
-                    .font(.headline)
-                Text("One name or term per line, spelled as you want it written. Cloud providers receive the list with each recording.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
+        SettingsSheet(
+            title: "Custom Words",
+            note: "One name or term per line, spelled as you want it written. Cloud providers receive the list with each recording.",
+            problem: problem
+        ) {
             TextEditor(text: $text)
                 .font(.body)
                 .frame(height: 180)
                 .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.separator) }
                 .accessibilityLabel("Custom words")
-
-            if let problem {
-                ErrorLabel(problem)
-                    .font(.caption)
+        } saveButton: {
+            Button("Save") {
+                state.customWords = words
+                dismiss()
             }
-
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    state.customWords = words
-                    dismiss()
-                }
-                // Return starts a new line in the editor.
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(problem != nil)
-            }
+            // Return starts a new line in the editor.
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(problem != nil)
         }
-        .padding(20)
-        .frame(width: 380)
     }
 }
 
@@ -777,36 +797,19 @@ private struct APIKeySheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(state.apiKeyStatus[provider]?.isSaved == true ? "Change" : "Set") \(provider.displayName) API Key")
-                    .font(.headline)
-                Text("Stored securely in your macOS Keychain. It never leaves this Mac except to call the \(provider.displayName) API.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
+        SettingsSheet(
+            title: "\(state.apiKeyStatus[provider]?.isSaved == true ? "Change" : "Set") \(provider.displayName) API Key",
+            note: "Stored securely in your macOS Keychain. It never leaves this Mac except to call the \(provider.displayName) API.",
+            problem: errorMessage
+        ) {
             SecureField(provider.apiKeyPlaceholder ?? "", text: $apiKey)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(save)
-
-            if let errorMessage {
-                ErrorLabel(errorMessage)
-                    .font(.caption)
-            }
-
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Save", action: save)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(trimmedKey.isEmpty)
-            }
+        } saveButton: {
+            Button("Save", action: save)
+                .keyboardShortcut(.defaultAction)
+                .disabled(trimmedKey.isEmpty)
         }
-        .padding(20)
-        .frame(width: 380)
     }
 
     private func save() {

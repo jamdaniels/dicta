@@ -133,7 +133,7 @@ struct HotkeyRecorderField: View {
         case .flagsChanged:
             // A modifier alone is only captured on release, so pressing one on
             // the way to a combination (e.g. ⌘ before ⌘C) doesn't end recording.
-            if isModifierDown(event) {
+            if HotkeySpec.isModifierKeyDown(event.keyCode, flags: event.cgFlags) == true {
                 pendingModifierKeyCode = event.keyCode
                 return true
             }
@@ -146,16 +146,6 @@ struct HotkeyRecorderField: View {
         default:
             return false
         }
-    }
-
-    /// Whether this flagsChanged event is the press (vs. release) of the
-    /// modifier key it reports, using device-specific flag bits to tell
-    /// left and right variants apart.
-    private func isModifierDown(_ event: NSEvent) -> Bool {
-        if event.keyCode == HotkeySpec.fnKeyCode {
-            return event.modifierFlags.contains(.function)
-        }
-        return HotkeySpec.isModifierKeyDown(event.keyCode, flags: event.cgFlags) ?? false
     }
 }
 

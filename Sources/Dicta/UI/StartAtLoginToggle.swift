@@ -34,12 +34,11 @@ struct StartAtLoginToggle: View {
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            status = SMAppService.mainApp.status
         } catch {
-            status = SMAppService.mainApp.status
             // Waiting for approval has its own row.
-            if status != .requiresApproval { self.error = "Couldn't change this" }
+            if SMAppService.mainApp.status != .requiresApproval { self.error = "Couldn't change this" }
             AppLog.app.error("start at login failed: \(String(describing: error), privacy: .public)")
         }
+        status = SMAppService.mainApp.status
     }
 }

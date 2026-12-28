@@ -266,6 +266,7 @@ private struct PlaybackBar: View {
         .task {
             do {
                 audio = try await PlaybackAudio.load(url)
+            } catch is CancellationError {
             } catch {
                 AppLog.history.error("loading recording failed: \(String(describing: error), privacy: .public)")
             }

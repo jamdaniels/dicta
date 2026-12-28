@@ -32,8 +32,9 @@ struct HeatMap: View {
     private static let width = cellSize * 7 + spacing * 6
 
     var body: some View {
-        let dates = Self.dates(aroundMonthOf: today, calendar: calendar)
         let words = Dictionary(uniqueKeysWithValues: days.map { ($0.date, $0.words) })
+        let shown = Self.dates(aroundMonthOf: today, calendar: calendar)
+            .map { HistoryStore.DayTotal(date: $0, words: words[$0] ?? 0) }
         LazyVGrid(
             columns: Array(repeating: GridItem(.fixed(Self.cellSize), spacing: Self.spacing), count: 7),
             spacing: Self.spacing
@@ -45,12 +46,10 @@ struct HeatMap: View {
                     .frame(height: Self.labelHeight)
                     .accessibilityHidden(true)
             }
-            ForEach(dates, id: \.self) { date in
-                cell(for: HistoryStore.DayTotal(date: date, words: words[date] ?? 0))
-            }
+            ForEach(shown) { cell(for: $0) }
         }
         .frame(width: Self.width)
-        .overlay { tooltip(dates: dates, words: words) }
+        .overlay { tooltip(in: shown) }
     }
 
     /// The days of six full weeks, placed so that the four in the middle hold as
@@ -94,13 +93,12 @@ struct HeatMap: View {
 
     /// Drawn here because the system tooltip only appears after a delay, which
     /// makes comparing days tedious.
-    @ViewBuilder private func tooltip(dates: [Date], words: [Date: Int]) -> some View {
-        if let position = dates.firstIndex(where: { $0 == hoveredDay }) {
-            let date = dates[position]
+    @ViewBuilder private func tooltip(in shown: [HistoryStore.DayTotal]) -> some View {
+        if let position = shown.firstIndex(where: { $0.date == hoveredDay }) {
             let step = Self.cellSize + Self.spacing
             let x = CGFloat(position % 7) * step + Self.cellSize / 2
             let rowTop = Self.labelHeight + Self.spacing + CGFloat(position / 7) * step
-            Text(description(of: HistoryStore.DayTotal(date: date, words: words[date] ?? 0)))
+            Text(description(of: shown[position]))
                 .font(.caption)
                 .monospacedDigit()
                 .fixedSize()

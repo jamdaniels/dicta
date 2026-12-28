@@ -100,11 +100,21 @@ enum CloudTranscription {
         body.append(WAVEncoder.encodeMonoPCM16(samples: samples))
         body.appendUTF8("\r\n--\(boundary)--\r\n")
 
+        return postRequest(
+            endpoint: endpoint,
+            apiKey: apiKey,
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            body: body
+        )
+    }
+
+    /// An authenticated POST that expects JSON back.
+    static func postRequest(endpoint: URL, apiKey: String, contentType: String, body: Data) -> URLRequest {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         return request
     }
