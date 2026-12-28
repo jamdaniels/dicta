@@ -36,9 +36,11 @@ You can change the shortcut in Settings. If macOS also reacts to the Globe key, 
 
 Cohere supports 14 languages and starts with English. Parakeet detects 25 European languages by itself.
 
+All but Cohere can use **Custom words**, a list of names and terms to recognize better. All but Parakeet have an option to remove filler words.
+
 ## Privacy
 
-- With Cohere or Parakeet, your audio stays on your Mac. With a cloud option, recordings go to that service, and xAI's optional **Cleanup** also sends the transcript.
+- With Cohere or Parakeet, your audio stays on your Mac. With a cloud option, recordings go to that service, along with your **Custom words**. xAI's optional **Cleanup** also sends the transcript.
 - Transcripts and recordings are kept on your Mac for 30 days, unencrypted. Turn this off or delete them in **Settings > History**.
 - API keys are stored in your Keychain. There is no tracking.
 - If you allow automatic update checks, Dicta asks GitHub for a new version once a day. Change this in **Settings > General**.
