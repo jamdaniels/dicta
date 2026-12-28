@@ -13,7 +13,7 @@
 ## Install
 
 1. [Download the latest release](https://github.com/jamdaniels/dicta/releases/latest), open `Dicta.dmg` and drag Dicta to Applications.
-2. Open Dicta and allow Microphone, Input Monitoring and Accessibility.
+2. Open Dicta and allow Microphone, Accessibility and Input Monitoring. On macOS 27.3 and later, allow Microphone and System & App Protection Override; Dicta shows you the steps.
 3. In **Settings > Transcription**, click **Download Model**.
 
 Requires a Mac with Apple silicon and macOS 14 or later.

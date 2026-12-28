@@ -12,6 +12,33 @@ enum Permission: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    /// The name of its page in System Settings, which macOS 27 changed twice.
+    var title: String {
+        guard self == .accessibility else { return rawValue }
+        if Self.accessibilityIsOverride { return "System & App Protection Override" }
+        if #available(macOS 27.0, *) { return "Device Control and Data Access" }
+        return rawValue
+    }
+
+    /// From macOS 27.3 on, users add the app by hand and confirm a list of
+    /// warnings. The permission then includes Input Monitoring.
+    static let accessibilityIsOverride: Bool = {
+        if #available(macOS 27.3, *) { return true }
+        return false
+    }()
+
+    /// The ones to show. Where Input Monitoring comes with the override, it
+    /// only appears if it is still missing afterwards.
+    static func needed(
+        states: [Permission: PermissionsService.PermissionState],
+        accessibilityIsOverride: Bool = Self.accessibilityIsOverride
+    ) -> [Permission] {
+        allCases.filter {
+            $0 != .inputMonitoring || !accessibilityIsOverride
+                || (states[.accessibility] == .granted && states[.inputMonitoring] != .granted)
+        }
+    }
+
     /// Its page under Privacy & Security in System Settings.
     var settingsAnchor: String {
         switch self {
@@ -33,12 +60,15 @@ final class PermissionsService: ObservableObject {
 
     @Published private(set) var states: [Permission: PermissionState] = [:]
 
+    var needed: [Permission] { Permission.needed(states: states) }
+
     var missingCount: Int {
-        Permission.allCases.filter { states[$0] != .granted }.count
+        needed.filter { states[$0] != .granted }.count
     }
 
     var allGranted: Bool { missingCount == 0 }
 
+    private var requestedInputMonitoring = false
     /// Runs only while something is missing, to notice it being granted in
     /// System Settings.
     private nonisolated(unsafe) var refreshTimer: Timer?
@@ -68,11 +98,19 @@ final class PermissionsService: ObservableObject {
     }
 
     func refresh() {
-        let current: [Permission: PermissionState] = [
+        var current: [Permission: PermissionState] = [
             .microphone: Self.microphoneState(),
             .accessibility: Self.accessibilityState(),
             .inputMonitoring: Self.inputMonitoringState(),
         ]
+        // macOS keeps giving the app its old answer until it asks once. With the
+        // override granted, asking shows no prompt.
+        if Permission.accessibilityIsOverride, !requestedInputMonitoring,
+           current[.accessibility] == .granted, current[.inputMonitoring] != .granted {
+            requestedInputMonitoring = true
+            _ = CGRequestListenEventAccess()
+            current[.inputMonitoring] = Self.inputMonitoringState()
+        }
         defer { updateRefreshTimer() }
         guard current != states else { return }
         states = current

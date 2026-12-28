@@ -22,7 +22,7 @@ Use `./script/install.sh` to build the release app and install it in `/Applicati
 
 ## Permissions
 
-Dicta needs Microphone, Accessibility, and Input Monitoring permissions. Open Settings from the menu-bar icon and use the Permissions section to request them.
+Dicta needs Microphone, Accessibility, and Input Monitoring permissions. macOS 27.0 calls Accessibility "Device Control and Data Access", and 27.3 "System & App Protection Override", which includes Input Monitoring; `Permission` picks the name and steps for the running version. Open Settings from the menu-bar icon and use the Permissions section to request them.
 
 For the default Fn / Globe hotkey, open macOS Keyboard settings and set the Globe key action to "Do Nothing" when possible. macOS may otherwise also handle Globe key presses.
 

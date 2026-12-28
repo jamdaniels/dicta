@@ -226,11 +226,17 @@ private struct SettingsContent: View {
 
     private var permissionsSection: some View {
         Section {
-            ForEach(Permission.allCases) { permissionRow($0) }
+            ForEach(permissions.needed) { permission in
+                permissionRow(permission)
+                if permission == .accessibility, Permission.accessibilityIsOverride,
+                   permissions.states[permission] != .granted {
+                    overrideSteps
+                }
+            }
         } header: {
             Text("Permissions")
         } footer: {
-            Text("Dicta needs all three to record, observe the hotkey, and insert text.")
+            Text("Dicta needs \(Permission.accessibilityIsOverride ? "these" : "all three") to record, observe the hotkey, and insert text.")
                 .foregroundStyle(.secondary)
         }
     }
@@ -431,8 +437,20 @@ private struct SettingsContent: View {
         }
     }
 
+    private var overrideSteps: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Dicta needs this for your shortcut and to insert text. macOS shows the same strong warning for every app that asks.")
+            Text("1. Click **Request**, then **+** in System Settings, and choose **\(AppIdentity.name)**.")
+            Text("2. Click **Override System Protections**, not Choose Apps.")
+            Text("3. Click **OK** next to each item, then **Allow**.")
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func permissionRow(_ permission: Permission) -> some View {
-        LabeledContent(permission.rawValue) {
+        LabeledContent(permission.title) {
             HStack(spacing: 8) {
                 if permissions.states[permission] == .granted {
                     Label("Granted", systemImage: "checkmark.circle.fill")
