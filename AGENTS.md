@@ -24,7 +24,7 @@ Use `./script/install.sh` to build the release app and install it in `/Applicati
 
 Dicta updates itself with Sparkle. The installed app reads `appcast.xml` from the latest GitHub release, so every release needs both files from `release.sh`, and the repository must be public. For a release, raise only `CFBundleShortVersionString` in `Resources/Info.plist`.
 
-Updates are signed with a key in the keychain (account `dicta`), whose public half is `SUPublicEDKey` in `Info.plist`. Without that entry the app has no updater, which is why `build_app.sh` strips it from Dicta Dev. Keep the bundle identifier and the Developer ID team, or an update loses the user's macOS permissions.
+Updates are signed with a key in the keychain (account `dicta`), whose public half is `SUPublicEDKey` in `Info.plist`. Without that entry the app has no updater, which is why `build_app.sh` strips it from every build that isn't made by `release.sh`, including `install.sh`: an update would replace a self-built app with the published one. Keep the bundle identifier and the Developer ID team, or an update loses the user's macOS permissions.
 
 ## Permissions
 

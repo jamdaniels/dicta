@@ -35,7 +35,7 @@ if [ -z "$IDENTITY" ]; then
   exit 1
 fi
 
-CODESIGN_IDENTITY="$IDENTITY" ./script/build_app.sh release
+ENABLE_UPDATER=1 CODESIGN_IDENTITY="$IDENTITY" ./script/build_app.sh release
 
 DMG="dist/Dicta.dmg"
 STAGE="dist/dmg"

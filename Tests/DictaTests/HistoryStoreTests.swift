@@ -33,6 +33,14 @@ import Testing
         #expect(try store.fetchRecent().map(\.text) == ["new"])
     }
 
+    @Test func historyIsExcludedFromBackups() async throws {
+        try await withTemporaryDirectory { dir in
+            let directory = dir.appendingPathComponent("Dicta", isDirectory: true)
+            _ = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+            #expect(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        }
+    }
+
     @Test func deletedTranscriptsAreErasedFromTheFile() async throws {
         try await withTemporaryDirectory { dir in
             let url = dir.appendingPathComponent("history.sqlite")

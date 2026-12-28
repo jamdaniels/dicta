@@ -601,7 +601,9 @@ final class AppState: ObservableObject {
             return
         }
         // Before recording something that nothing can transcribe.
-        if transcriptionProvider.isLocal, modelState == .notDownloaded, !ModelFiles.isAnyModelDownloaded {
+        // An API key that couldn't be read may be readable by now.
+        if !transcriptionProvider.isLocal, modelState.needsUserAction { refreshSelectedProviderState() }
+        if modelState.needsUserAction, !ModelFiles.isAnyModelDownloaded {
             openSettings(.transcription)
             openMainWindow()
             return

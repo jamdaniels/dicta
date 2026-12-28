@@ -47,7 +47,9 @@ final class HistoryStore: ObservableObject {
     @Published private(set) var hasMore = false
 
     init(url: URL = AppPaths.historyDatabaseURL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let directory = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Self.excludeFromBackups(directory)
         databaseURL = url
         isInMemory = false
         recordingsDirectory = Self.recordingsDirectory(besides: url)
@@ -67,6 +69,18 @@ final class HistoryStore: ObservableObject {
             .appendingPathComponent("Dicta-Recordings-\(UUID().uuidString)", isDirectory: true)
         dbQueue = try DatabaseQueue()
         try migrator.migrate(dbQueue)
+    }
+
+    /// Backups would keep dictations that were deleted here.
+    private static func excludeFromBackups(_ directory: URL) {
+        var directory = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        do {
+            try directory.setResourceValues(values)
+        } catch {
+            AppLog.history.error("excluding history from backups failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private static func recordingsDirectory(besides url: URL) -> URL {

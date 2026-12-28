@@ -31,4 +31,12 @@ enum ModelState: Equatable {
     case preparing
     case ready
     case failed(String)
+
+    /// Nothing changes until the user does something in Settings.
+    var needsUserAction: Bool {
+        switch self {
+        case .notDownloaded, .missingAPIKey, .failed: return true
+        case .downloading, .preparing, .ready: return false
+        }
+    }
 }

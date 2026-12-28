@@ -132,10 +132,7 @@ private struct SettingsContent: View {
         case .dictation:
             return state.shortcutFailed || state.microphones.isEmpty
         case .transcription:
-            switch state.modelState {
-            case .notDownloaded, .missingAPIKey, .failed: return true
-            case .downloading, .preparing, .ready: return false
-            }
+            return state.modelState.needsUserAction
         case .permissions:
             return !permissions.allGranted
         }

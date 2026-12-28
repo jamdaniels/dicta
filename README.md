@@ -41,7 +41,7 @@ All but Cohere can use **Custom words**, a list of names and terms to recognize 
 ## Privacy
 
 - With Cohere or Parakeet, your audio stays on your Mac. With a cloud option, recordings go to that service, along with your **Custom words**. xAI's optional **Cleanup** also sends the transcript.
-- Transcripts and recordings are kept on your Mac for 30 days, unencrypted. Turn this off or delete them in **Settings > History**.
+- Transcripts and recordings are kept on your Mac for 30 days, unencrypted and left out of Time Machine backups. Turn this off or delete them in **Settings > History**.
 - API keys are stored in your Keychain. There is no tracking.
 - If you allow automatic update checks, Dicta asks GitHub for a new version once a day. Change this in **Settings > General**.
 
@@ -55,9 +55,11 @@ cd dicta
 ./script/install.sh
 ```
 
+A self-built Dicta doesn't update itself.
+
 ## Uninstall
 
-Remove any API keys in **Settings > Transcription**, quit Dicta and delete the app. Its data is in `~/Library/Application Support`, in `Dicta` (history) and `FluidAudio` (models, which other apps may share).
+Remove any API keys in **Settings > Transcription**, quit Dicta and delete the app. Its history and models are in `~/Library/Application Support/Dicta`.
 
 ## License
 

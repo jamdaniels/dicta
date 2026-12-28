@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds and signs dist/Dicta Dev.app (debug) or dist/Dicta.app (release).
 # Usage: build_app.sh [debug|release]
+# Only release.sh sets ENABLE_UPDATER=1. Other builds have no updater, because
+# it would replace them with the published Dicta.
 set -euo pipefail
 
 CONFIG="${1:-debug}"
@@ -46,8 +48,7 @@ plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$INFO_PLIST"
 # One version number to raise per release. Sparkle compares this one.
 VERSION="$(plutil -extract CFBundleShortVersionString raw "$INFO_PLIST")"
 plutil -replace CFBundleVersion -string "$VERSION" "$INFO_PLIST"
-if [ "$CONFIG" = "debug" ]; then
-  # Without them there is no updater, or it would replace Dicta Dev with Dicta.
+if [ "${ENABLE_UPDATER:-}" != 1 ]; then
   plutil -remove SUFeedURL "$INFO_PLIST"
   plutil -remove SUPublicEDKey "$INFO_PLIST"
 fi
