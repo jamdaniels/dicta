@@ -3,7 +3,6 @@ import SwiftUI
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general = "General"
     case dictation = "Dictation"
-    case audio = "Audio"
     case transcription = "Transcription"
     case history = "History"
     case permissions = "Permissions"
@@ -14,7 +13,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape"
         case .dictation: return "keyboard"
-        case .audio: return "mic"
         case .transcription: return "waveform"
         case .history: return "clock"
         case .permissions: return "checkmark.shield"
@@ -47,8 +45,9 @@ private struct SettingsContent: View {
                 Form {
                     switch state.selectedSettingsPane {
                     case .general: generalSection
-                    case .dictation: dictationSection
-                    case .audio: audioSection
+                    case .dictation:
+                        dictationSection
+                        audioSection
                     case .transcription: transcriptionSection
                     case .history: historySection
                     case .permissions: permissionsSection
@@ -111,9 +110,9 @@ private struct SettingsContent: View {
         case .general:
             return updater.availableVersion.map { "\($0) available" } ?? "Version \(Updater.currentVersion)"
         case .dictation:
+            if state.shortcutFailed { return "Shortcut failed" }
+            if state.microphones.isEmpty { return "No microphone" }
             return state.hotkeySpecs.map(\.displayName).joined(separator: ", ")
-        case .audio:
-            return state.microphones.first { $0.uid == state.activeMicrophoneUID }?.name ?? "No microphone"
         case .transcription:
             return state.transcriptionProvider.displayName
         case .history:
@@ -125,10 +124,10 @@ private struct SettingsContent: View {
 
     private func needsAttention(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .general, .dictation, .history:
+        case .general, .history:
             return false
-        case .audio:
-            return state.microphones.isEmpty
+        case .dictation:
+            return state.shortcutFailed || state.microphones.isEmpty
         case .transcription:
             switch state.modelState {
             case .notDownloaded, .missingAPIKey, .failed: return true
@@ -149,6 +148,9 @@ private struct SettingsContent: View {
                 Text("Shortcut")
                 Spacer(minLength: 12)
                 HotkeyListEditor(state: state)
+            }
+            if state.shortcutFailed {
+                ErrorLabel("The shortcut isn't working. Quit and reopen Dicta.")
             }
             if state.hotkeySpecs.contains(.fn) {
                 LabeledContent {

@@ -40,8 +40,9 @@ final class EventTapMonitor {
         self.specs = HotkeySpec.normalized(specs)
     }
 
-    func start() {
-        guard eventTap == nil else { return }
+    /// Returns whether it is listening.
+    func start() -> Bool {
+        guard eventTap == nil else { return true }
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon else { return Unmanaged.passUnretained(event) }
@@ -58,11 +59,12 @@ final class EventTapMonitor {
         )
         guard let eventTap else {
             AppLog.app.error("event tap creation failed; Accessibility or Input Monitoring not granted yet")
-            return
+            return false
         }
         let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: eventTap, enable: true)
+        return true
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {

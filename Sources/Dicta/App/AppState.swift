@@ -54,6 +54,9 @@ final class AppState: ObservableObject {
     @Published var micTestState: MicTestState = .idle
     @Published private(set) var apiKeyStatus: [TranscriptionProvider: APIKeyStatus] = [:]
 
+    /// macOS refused to let Dicta listen for the shortcut despite the permissions.
+    @Published private(set) var shortcutFailed = false
+
     /// True while the Settings hotkey recorder is capturing a new shortcut;
     /// suspends the global hotkey so pressing keys doesn't start a dictation.
     @Published var isCapturingHotkey = false {
@@ -184,12 +187,15 @@ final class AppState: ObservableObject {
     func startServices() {
         updater.start()
         pillWindow.prepare()
-        eventTap.start()
+        _ = eventTap.start()
         // The tap can't be created until both permissions are granted, so try
         // again when a refresh finds them. start() does nothing if it's running.
         permissionsObserver = permissions.$states.sink { [weak self] states in
             guard states[.accessibility] == .granted, states[.inputMonitoring] == .granted else { return }
-            MainActor.assumeIsolated { self?.eventTap.start() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.shortcutFailed = !self.eventTap.start()
+            }
         }
         refreshSelectedProviderState()
         // Without them the hotkey does nothing, and only the menu bar icon shows.
@@ -602,7 +608,7 @@ final class AppState: ObservableObject {
         hotkeyEngine.reset()
         AppLog.recording.error("recording start failed: \(String(describing: error), privacy: .public)")
         if case AudioRecorder.RecorderError.noInputDevice = error {
-            openSettings(.audio)
+            openSettings(.dictation)
             fail(withMessage: "No mic selected")
         } else {
             fail(withMessage: "Could not start the microphone")
