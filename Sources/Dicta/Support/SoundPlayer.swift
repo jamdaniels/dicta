@@ -21,16 +21,8 @@ enum SoundPlayer {
     private static var cache: [RecordingCue: NSSound] = [:]
 
     static func play(_ cue: RecordingCue) {
-        let sound: NSSound?
-        if let cached = cache[cue] {
-            sound = cached
-        } else if let url = Bundle.main.url(forResource: "cue-\(cue.rawValue)", withExtension: "wav"),
-                  let loaded = NSSound(contentsOf: url, byReference: true) {
-            cache[cue] = loaded
-            sound = loaded
-        } else {
-            sound = nil
-        }
+        let sound = cache[cue] ?? NSSound(named: "cue-\(cue.rawValue)")
+        if let sound { cache[cue] = sound }
         sound?.stop()
         sound?.play()
     }

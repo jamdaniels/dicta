@@ -2,17 +2,10 @@ import Foundation
 
 enum PCM16Encoder {
     static func encode(samples: [Float]) -> Data {
-        samples.map { pcm16($0).littleEndian }.withUnsafeBytes { Data($0) }
-    }
-
-    private static func pcm16(_ sample: Float) -> Int16 {
-        if sample <= -1 {
-            return Int16.min
-        }
-        if sample >= 1 {
-            return Int16.max
-        }
-        return Int16((sample * Float(Int16.max)).rounded())
+        samples.map { sample in
+            let scaled = sample <= -1 ? Int16.min : Int16((max(-1, min(1, sample)) * Float(Int16.max)).rounded())
+            return scaled.littleEndian
+        }.withUnsafeBytes { Data($0) }
     }
 }
 

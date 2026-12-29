@@ -20,20 +20,16 @@ final class SpectrumAnalyzer {
     private static let peakFloor: Float = 0.004
     private var adaptivePeak: Float = SpectrumAnalyzer.peakFloor
 
-    private let fftSetup: FFTSetup?
+    private let fft: vDSP.FFT<DSPSplitComplex>?
     private let window: [Float]
 
     init() {
-        fftSetup = vDSP_create_fftsetup(Self.log2n, FFTRadix(kFFTRadix2))
+        fft = vDSP.FFT(log2n: Self.log2n, radix: .radix2, ofType: DSPSplitComplex.self)
         window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: Self.fftSize, isHalfWindow: false)
     }
 
-    deinit {
-        if let fftSetup { vDSP_destroy_fftsetup(fftSetup) }
-    }
-
     func bandLevels(for samples: [Float]) -> [Float] {
-        guard let fftSetup, !samples.isEmpty else {
+        guard let fft, !samples.isEmpty else {
             return [Float](repeating: 0, count: Self.bandCount)
         }
 
@@ -53,7 +49,8 @@ final class SpectrumAnalyzer {
                 input.withUnsafeBytes { raw in
                     vDSP_ctoz(raw.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(halfSize))
                 }
-                vDSP_fft_zrip(fftSetup, &split, 1, Self.log2n, FFTDirection(FFT_FORWARD))
+                let inputSplit = split
+                fft.forward(input: inputSplit, output: &split)
                 vDSP_zvabs(&split, 1, &magnitudes, 1, vDSP_Length(halfSize))
             }
         }
@@ -61,11 +58,7 @@ final class SpectrumAnalyzer {
         let amplitudes = (0..<Self.bandCount).map { band -> Float in
             let lo = Self.bandEdges[band]
             let hi = Self.bandEdges[band + 1]
-            var mean: Float = 0
-            magnitudes.withUnsafeBufferPointer { ptr in
-                vDSP_meanv(ptr.baseAddress! + lo, 1, &mean, vDSP_Length(hi - lo))
-            }
-            return mean / Float(Self.fftSize)
+            return vDSP.mean(magnitudes[lo..<hi]) / Float(Self.fftSize)
         }
 
         if let loudest = amplitudes.max(), loudest > adaptivePeak {

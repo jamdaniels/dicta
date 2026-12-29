@@ -17,11 +17,16 @@ struct MainWindow: View {
         Group {
             switch state.selectedSection {
             case .overview:
-                OverviewView()
+                OverviewView(state: state, store: state.historyStore)
             case .history:
-                HistoryView()
+                HistoryView(
+                    store: state.historyStore,
+                    player: state.recordingPlayer,
+                    savesHistory: state.savesHistory,
+                    selection: $state.selectedTranscriptID
+                )
             case .settings:
-                SettingsView()
+                SettingsView(state: state, permissions: state.permissions, updater: state.updater)
             }
         }
         .id(session)

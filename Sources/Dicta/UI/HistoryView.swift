@@ -1,20 +1,7 @@
 import SwiftUI
 
-struct HistoryView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        HistoryBrowser(
-            store: state.historyStore,
-            player: state.recordingPlayer,
-            savesHistory: state.savesHistory,
-            selection: $state.selectedTranscriptID
-        )
-    }
-}
-
 /// Dictations on the left, the selected one in full on the right.
-private struct HistoryBrowser: View {
+struct HistoryView: View {
     @ObservedObject var store: HistoryStore
     let player: RecordingPlayer
     let savesHistory: Bool

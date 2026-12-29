@@ -21,14 +21,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        SettingsContent(state: state, permissions: state.permissions, updater: state.updater)
-    }
-}
-
-private struct SettingsContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var permissions: PermissionsService
     @ObservedObject var updater: Updater
@@ -95,15 +87,11 @@ private struct SettingsContent: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Button {
-                NSApp.terminate(nil)
-            } label: {
-                Label("Quit", systemImage: "power")
-            }
-            .buttonStyle(.hover)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
+            Button("Quit", systemImage: "power") { NSApp.terminate(nil) }
+                .buttonStyle(.hover)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
         }
     }
 
@@ -181,14 +169,12 @@ private struct SettingsContent: View {
                     }
                     .labelsHidden()
                     .fixedSize()
-                    Button {
+                    Button("Play sound", systemImage: "play.fill") {
                         SoundPlayer.play(state.recordingCue)
-                    } label: {
-                        Image(systemName: "play.fill")
                     }
+                    .labelStyle(.iconOnly)
                     .disabled(!state.playStartSound)
                     .help("Play sound")
-                    .accessibilityLabel("Play sound")
                 }
             }
         }
@@ -412,11 +398,7 @@ private struct SettingsContent: View {
         LabeledContent("Test") {
             switch state.micTestState {
             case .idle:
-                Button {
-                    state.runMicTest()
-                } label: {
-                    Label("Test Microphone", systemImage: "mic.fill")
-                }
+                Button("Test Microphone", systemImage: "mic.fill") { state.runMicTest() }
             case .opening:
                 Text("Opening…")
                     .foregroundStyle(.secondary)
@@ -458,11 +440,7 @@ private struct SettingsContent: View {
             switch state.modelState {
             // Only cloud providers need a key, and they have no model row.
             case .notDownloaded, .missingAPIKey:
-                Button {
-                    state.downloadModel()
-                } label: {
-                    Label("Download Model", systemImage: "arrow.down.circle.fill")
-                }
+                Button("Download Model", systemImage: "arrow.down.circle.fill") { state.downloadModel() }
             case let .downloading(progress):
                 HStack(spacing: 10) {
                     // Spinner keeps the row alive while progress sits between large files.
@@ -613,17 +591,15 @@ private struct LanguageRow: View {
                     .labelsHidden()
                     .fixedSize()
                 }
-                Menu {
+                Menu("Add or remove languages", systemImage: "plus") {
                     ForEach(languages, id: \.code) { language in
                         Toggle(language.name, isOn: isFavorite(language.code))
                     }
-                } label: {
-                    Image(systemName: "plus")
                 }
+                .labelStyle(.iconOnly)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("Add or remove languages")
-                .accessibilityLabel("Add or remove languages")
             }
         }
     }
@@ -666,15 +642,11 @@ private struct HotkeyListEditor: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button {
-                addingNew = true
-            } label: {
-                Image(systemName: "plus")
-            }
-            .buttonStyle(.hover)
-            .disabled(addingNew || state.isCapturingHotkey || state.hotkeySpecs.count >= HotkeySpec.maximumCount)
-            .help("Add another hotkey")
-            .accessibilityLabel("Add another hotkey")
+            Button("Add another hotkey", systemImage: "plus") { addingNew = true }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.hover)
+                .disabled(addingNew || state.isCapturingHotkey || state.hotkeySpecs.count >= HotkeySpec.maximumCount)
+                .help("Add another hotkey")
 
             ForEach(Array(state.hotkeySpecs.enumerated()), id: \.element) { index, spec in
                 HotkeyRecorderField(

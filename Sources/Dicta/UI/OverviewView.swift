@@ -1,14 +1,6 @@
 import SwiftUI
 
 struct OverviewView: View {
-    @EnvironmentObject private var state: AppState
-
-    var body: some View {
-        OverviewContent(state: state, store: state.historyStore)
-    }
-}
-
-private struct OverviewContent: View {
     @ObservedObject var state: AppState
     @ObservedObject var store: HistoryStore
     @State private var stats = HistoryStore.OverviewStats()

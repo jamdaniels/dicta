@@ -46,10 +46,7 @@ enum RecordingFile {
         ), let channel = buffer.floatChannelData?[0] else {
             throw FormatError.unsupportedFormat
         }
-        samples.withUnsafeBufferPointer { source in
-            guard let base = source.baseAddress else { return }
-            channel.update(from: base, count: source.count)
-        }
+        channel.update(from: samples, count: samples.count)
         buffer.frameLength = AVAudioFrameCount(samples.count)
         try file.write(from: buffer)
     }

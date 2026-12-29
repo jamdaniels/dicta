@@ -25,23 +25,15 @@ struct HotkeyRecorderField: View {
         HStack(spacing: 6) {
             keycap
             if isRecording {
-                Button {
-                    stopRecording()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.hover)
-                .help("Cancel (Esc)")
-                .accessibilityLabel("Cancel shortcut recording")
+                Button("Cancel shortcut recording", systemImage: "xmark.circle.fill", action: stopRecording)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.hover)
+                    .help("Cancel (Esc)")
             } else if canRemove {
-                Button {
-                    onRemove()
-                } label: {
-                    Image(systemName: "minus.circle.fill")
-                }
-                .buttonStyle(.hover)
-                .help("Remove this hotkey")
-                .accessibilityLabel("Remove shortcut \(spec?.displayName ?? "")")
+                Button("Remove shortcut \(spec?.displayName ?? "")", systemImage: "minus.circle.fill", action: onRemove)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.hover)
+                    .help("Remove this hotkey")
             }
         }
         .onAppear { if spec == nil { startRecording() } }
