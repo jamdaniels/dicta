@@ -709,12 +709,12 @@ final class AppState: ObservableObject {
                 if savesHistory, !result.text.isEmpty {
                     let audioFileName = await saveRecording(samples)
                     do {
-                        try historyStore.insert(
+                        try historyStore.insert(Transcript(
                             text: result.text,
                             rawText: result.rawText,
                             durationSec: duration,
                             audioFileName: audioFileName
-                        )
+                        ))
                     } catch {
                         AppLog.history.error("saving transcript failed: \(String(describing: error), privacy: .public)")
                         if case .idle = recordingState {
@@ -873,7 +873,7 @@ final class AppState: ObservableObject {
     }
 
     nonisolated static func friendlyMessage(for error: Error) -> String {
-        if let cloudError = error as? any CloudTranscriberError {
+        if let cloudError = error as? CloudTranscriptionError {
             return cloudError.userMessage
         }
         if error is APIKeyStore.StoreError { return APIKeyStore.unreadableMessage }

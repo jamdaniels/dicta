@@ -57,7 +57,7 @@ import Testing
     ])
     func httpErrorsMapAndOnlyTransientOnesRetry(status: Int, expected: String, attempts: Int) async {
         let (error, count) = await failure { _ in (status, #"{"error":{}}"#) }
-        #expect(error.map { String(describing: $0) } == expected)
+        #expect(error.map { String(describing: $0.kind) } == expected)
         #expect(count == attempts)
     }
 
@@ -68,7 +68,7 @@ import Testing
     ])
     func networkErrorsRetryOnlyTransientFailures(code: URLError.Code, attempts: Int) async {
         let (error, count) = await failure { _ in throw URLError(code) }
-        guard case .network = error else {
+        guard case .network = error?.kind else {
             Issue.record("Expected network error, got \(String(describing: error))")
             return
         }
@@ -100,13 +100,13 @@ import Testing
 
     private func failure(
         reply: @escaping @Sendable (Int) throws -> (Int, String)
-    ) async -> (OpenRouterTranscriberError?, Int) {
+    ) async -> (CloudTranscriptionError?, Int) {
         let transcriber = makeTranscriber(reply: reply)
         do {
             _ = try await transcriber.transcribe(samples: [0])
             return (nil, OpenRouterURLProtocolMock.attempts)
         } catch {
-            return (error as? OpenRouterTranscriberError, OpenRouterURLProtocolMock.attempts)
+            return (error as? CloudTranscriptionError, OpenRouterURLProtocolMock.attempts)
         }
     }
 }

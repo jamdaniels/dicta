@@ -35,7 +35,7 @@ struct TranscriptionFallbackPolicy {
 
     private static func lastingProblem(_ error: any Error) -> String? {
         if error is APIKeyStore.StoreError { return APIKeyStore.unreadableMessage }
-        guard let error = error as? any CloudTranscriberError, error.needsUserAction else { return nil }
+        guard let error = error as? CloudTranscriptionError, error.needsUserAction else { return nil }
         return error.userMessage
     }
 }

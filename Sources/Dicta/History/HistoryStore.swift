@@ -169,21 +169,9 @@ final class HistoryStore: ObservableObject {
         return migrator
     }
 
-    func insert(
-        text: String,
-        rawText: String? = nil,
-        durationSec: Double,
-        audioFileName: String? = nil,
-        createdAt: Date = Date()
-    ) throws {
+    func insert(_ transcript: Transcript) throws {
         try dbQueue.write { db in
-            try Transcript(
-                createdAt: createdAt,
-                text: text,
-                rawText: rawText,
-                durationSec: durationSec,
-                audioFileName: audioFileName
-            ).insert(db)
+            try transcript.insert(db)
         }
         try loadRecent()
     }

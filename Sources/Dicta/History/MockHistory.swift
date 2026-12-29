@@ -31,7 +31,7 @@ enum MockHistory {
                 let count = daysAgo == 0 ? min(remaining, words.count) : min(remaining, 800)
                 let text = (0..<count).map { words[$0 % words.count] }.joined(separator: " ")
                 let createdAt = max(day.addingTimeInterval(Double(-minutesAgo * 60)), calendar.startOfDay(for: day))
-                try store.insert(text: text, durationSec: Double(count) / 144 * 60, createdAt: createdAt)
+                try store.insert(Transcript(createdAt: createdAt, text: text, durationSec: Double(count) / 144 * 60))
                 remaining -= count
                 minutesAgo += 5
             }

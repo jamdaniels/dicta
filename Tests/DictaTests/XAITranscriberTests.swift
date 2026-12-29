@@ -186,7 +186,7 @@ import Testing
             Issue.record("Request should not be made without an API key")
             return response(status: 200, body: #"{"text":"unexpected"}"#)
         }
-        #expect(error.map { String(describing: $0) } == "missingAPIKey")
+        #expect(error.map { String(describing: $0.kind) } == "missingAPIKey")
     }
 
     @Test(arguments: [
@@ -198,7 +198,7 @@ import Testing
     ])
     func httpErrorsMapToTypedFailures(status: Int, expected: String) async {
         let error = await failure { _ in response(status: status, body: #"{"error":"nope"}"#) }
-        #expect(error.map { String(describing: $0) } == expected)
+        #expect(error.map { String(describing: $0.kind) } == expected)
     }
 
     @Test func givesUpAfterOneTimeout() async {
@@ -207,7 +207,7 @@ import Testing
             log.append("\(request.timeoutInterval)")
             throw URLError(.timedOut)
         }
-        guard case .network = error else {
+        guard case .network = error?.kind else {
             Issue.record("Expected network error, got \(String(describing: error))")
             return
         }
@@ -216,19 +216,19 @@ import Testing
 
     @Test func emptyTextFails() async {
         let error = await failure { _ in response(status: 200, body: #"{"text":"   "}"#) }
-        #expect(error.map { String(describing: $0) } == "emptyTranscript")
+        #expect(error.map { String(describing: $0.kind) } == "emptyTranscript")
     }
 
     private func failure(
         apiKey: String = "test-key",
         handler: @escaping @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
-    ) async -> XAITranscriberError? {
+    ) async -> CloudTranscriptionError? {
         let transcriber = makeTranscriber(XAITranscriptionConfig(retryDelayNanoseconds: 0), apiKey: apiKey, handler: handler)
         do {
             _ = try await transcriber.transcribe(samples: [0])
             return nil
         } catch {
-            return error as? XAITranscriberError
+            return error as? CloudTranscriptionError
         }
     }
 

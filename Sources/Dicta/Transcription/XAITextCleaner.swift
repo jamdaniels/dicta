@@ -49,13 +49,11 @@ struct XAITextCleaner: Sendable {
     let apiKey: String
     let endpoint: URL
     let session: URLSession
-    let timeout: TimeInterval
 
     /// Returns the cleaned-up text of a trimmed, non-empty transcript.
     func clean(_ transcript: String, level: TranscriptionCleanupLevel) async throws -> String {
-        var request = try Self.makeRequest(apiKey: apiKey, endpoint: endpoint, transcript: transcript, level: level)
-        request.timeoutInterval = timeout
-        let data = try await CloudTranscription.send(request, session: session, failure: XAITranscriberError.self)
+        let request = try Self.makeRequest(apiKey: apiKey, endpoint: endpoint, transcript: transcript, level: level)
+        let data = try await CloudTranscription.send(request, session: session, provider: .xai)
         let choice = try JSONDecoder().decode(ResponseBody.self, from: data).choices.first
         // The end is missing, so the uncleaned transcript is the better one.
         guard choice?.finishReason != "length" else { throw CleanupError.cutOff }
@@ -63,7 +61,7 @@ struct XAITextCleaner: Sendable {
             .message
             .content?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !output.isEmpty else { throw XAITranscriberError.emptyTranscript }
+        guard !output.isEmpty else { throw CloudTranscriptionError(.xai, .emptyTranscript) }
         return output
     }
 

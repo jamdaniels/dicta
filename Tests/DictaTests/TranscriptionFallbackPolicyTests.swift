@@ -4,17 +4,17 @@ import Testing
 @Suite struct TranscriptionFallbackPolicyTests {
     @Test func failsWithoutALocalModel() {
         var policy = TranscriptionFallbackPolicy()
-        #expect(policy.decision(for: XAITranscriberError.serverError, from: .xai, isLocalModelDownloaded: false) == .fail)
-        #expect(policy.decision(for: XAITranscriberError.rejectedAPIKey, from: .xai, isLocalModelDownloaded: false) == .fail)
+        #expect(policy.decision(for: CloudTranscriptionError(.xai, .serverError), from: .xai, isLocalModelDownloaded: false) == .fail)
+        #expect(policy.decision(for: CloudTranscriptionError(.xai, .rejectedAPIKey), from: .xai, isLocalModelDownloaded: false) == .fail)
     }
 
     private static let lastingProblems: [any Error] = [
-        XAITranscriberError.missingAPIKey,
-        XAITranscriberError.rejectedAPIKey,
-        XAITranscriberError.badRequest,
-        OpenRouterTranscriberError.rejectedAPIKey,
-        OpenRouterTranscriberError.badRequest,
-        OpenRouterTranscriberError.insufficientCredits,
+        CloudTranscriptionError(.xai, .missingAPIKey),
+        CloudTranscriptionError(.xai, .rejectedAPIKey),
+        CloudTranscriptionError(.xai, .badRequest),
+        CloudTranscriptionError(.openRouter, .rejectedAPIKey),
+        CloudTranscriptionError(.openRouter, .badRequest),
+        CloudTranscriptionError(.openRouter, .insufficientCredits),
         APIKeyStore.StoreError.invalidStoredData,
     ]
 
@@ -29,8 +29,12 @@ import Testing
         #expect(policy.decision(for: error, from: .xai, isLocalModelDownloaded: true) == first)
     }
 
-    @Test(arguments: [XAITranscriberError.rateLimited, .serverError, .emptyTranscript])
-    func staysQuietAboutTransientProblems(error: XAITranscriberError) {
+    @Test(arguments: [
+        CloudTranscriptionError(.xai, .rateLimited),
+        CloudTranscriptionError(.xai, .serverError),
+        CloudTranscriptionError(.xai, .emptyTranscript),
+    ])
+    func staysQuietAboutTransientProblems(error: CloudTranscriptionError) {
         var policy = TranscriptionFallbackPolicy()
         #expect(policy.decision(for: error, from: .xai, isLocalModelDownloaded: true) == .fallbackToLocal(notice: nil))
     }

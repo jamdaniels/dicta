@@ -7,7 +7,7 @@ import Testing
 @Suite struct HistoryStoreTests {
     @Test func insertFetchAndWordCount() throws {
         let store = try HistoryStore(inMemoryInsteadOf: nil)
-        try store.insert(text: "one two\nthree", durationSec: 1)
+        try store.insert(Transcript(text: "one two\nthree", durationSec: 1))
         let recent = try store.fetchRecent()
         #expect(recent.count == 1)
         #expect(recent[0].wordCount == 3)
@@ -16,7 +16,7 @@ import Testing
 
     @Test func insertFetchAndSearchRawText() throws {
         let store = try HistoryStore(inMemoryInsteadOf: nil)
-        try store.insert(text: "Clean final text", rawText: "raw filler phrase", durationSec: 1)
+        try store.insert(Transcript(text: "Clean final text", rawText: "raw filler phrase", durationSec: 1))
 
         let recent = try store.fetchRecent()
         #expect(recent.count == 1)
@@ -28,8 +28,8 @@ import Testing
     @Test func pruneRemovesOldRows() throws {
         let store = try HistoryStore(inMemoryInsteadOf: nil)
         let now = Date()
-        try store.insert(text: "old", durationSec: 1, createdAt: now.addingTimeInterval(-31 * 24 * 60 * 60))
-        try store.insert(text: "new", durationSec: 1, createdAt: now.addingTimeInterval(-29 * 24 * 60 * 60))
+        try store.insert(Transcript(createdAt: now.addingTimeInterval(-31 * 24 * 60 * 60), text: "old", durationSec: 1))
+        try store.insert(Transcript(createdAt: now.addingTimeInterval(-29 * 24 * 60 * 60), text: "new", durationSec: 1))
         try store.prune(now: now)
         #expect(try store.fetchRecent().map(\.text) == ["new"])
     }
@@ -49,11 +49,11 @@ import Testing
             let now = Date()
             for index in 0..<200 {
                 let isOld = index.isMultiple(of: 2)
-                try store.insert(
+                try store.insert(Transcript(
+                    createdAt: isOld ? now.addingTimeInterval(-31 * 24 * 60 * 60) : now,
                     text: isOld ? "secretmarker \(index)" : "kept \(index)",
-                    durationSec: 1,
-                    createdAt: isOld ? now.addingTimeInterval(-31 * 24 * 60 * 60) : now
-                )
+                    durationSec: 1
+                ))
             }
             #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) != nil)
             try store.prune(now: now)
@@ -67,14 +67,14 @@ import Testing
             try Data("not a database".utf8).write(to: url)
             let store = HistoryStore.openWithRecovery(url: url)
             let fileName = try RecordingFile.write(samples: Array(repeating: 0.1, count: 16_000), to: store.recordingsDirectory)
-            try store.insert(text: "secretmarker", durationSec: 1, audioFileName: fileName)
+            try store.insert(Transcript(text: "secretmarker", durationSec: 1, audioFileName: fileName))
 
             try store.deleteAll()
 
             #expect(store.recent.isEmpty)
             #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["history.sqlite"])
             #expect(try Data(contentsOf: url).range(of: Data("secretmarker".utf8)) == nil)
-            try store.insert(text: "new", durationSec: 1)
+            try store.insert(Transcript(text: "new", durationSec: 1))
             #expect(store.recent.map(\.text) == ["new"])
         }
     }
@@ -87,7 +87,7 @@ import Testing
             return Float(sin(phase)) * 0.5
         }
         let fileName = try RecordingFile.write(samples: samples, to: store.recordingsDirectory)
-        try store.insert(text: "spoken", durationSec: 2, audioFileName: fileName)
+        try store.insert(Transcript(text: "spoken", durationSec: 2, audioFileName: fileName))
 
         let url = try #require(store.recordingURL(for: try store.fetchRecent()[0]))
         #expect(abs(try AVAudioPlayer(contentsOf: url).duration - 2) < 0.2)
@@ -103,9 +103,9 @@ import Testing
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let now = Date(timeIntervalSince1970: 1_700_000_000)
-        try store.insert(text: "alpha beta gamma delta", durationSec: 2, createdAt: now)
-        try store.insert(text: "alpha beta", durationSec: 1, createdAt: now)
-        try store.insert(text: "yesterday words", durationSec: 1, createdAt: calendar.date(byAdding: .day, value: -1, to: now)!)
+        try store.insert(Transcript(createdAt: now, text: "alpha beta gamma delta", durationSec: 2))
+        try store.insert(Transcript(createdAt: now, text: "alpha beta", durationSec: 1))
+        try store.insert(Transcript(createdAt: calendar.date(byAdding: .day, value: -1, to: now)!, text: "yesterday words", durationSec: 1))
         let stats = try store.overviewStats(now: now, calendar: calendar)
         #expect(stats.days.count == 30)
         #expect(stats.days.suffix(3).map(\.words) == [0, 2, 6])
@@ -121,10 +121,10 @@ import Testing
         let calendar = Calendar.current
         let now = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
         let day = calendar.date(byAdding: .day, value: -3, to: now)!
-        try store.insert(text: "earlier", durationSec: 1, createdAt: day.addingTimeInterval(-60))
-        try store.insert(text: "latest", durationSec: 1, createdAt: day)
+        try store.insert(Transcript(createdAt: day.addingTimeInterval(-60), text: "earlier", durationSec: 1))
+        try store.insert(Transcript(createdAt: day, text: "latest", durationSec: 1))
         for _ in 0..<(HistoryStore.pageSize + 5) {
-            try store.insert(text: "today", durationSec: 1, createdAt: now)
+            try store.insert(Transcript(createdAt: now, text: "today", durationSec: 1))
         }
         #expect(!store.recent.contains { $0.text == "latest" })
         #expect(try store.loadLatest(on: day)?.text == "latest")
@@ -137,7 +137,7 @@ import Testing
             try garbage.write(to: url)
 
             let store = HistoryStore.openWithRecovery(url: url)
-            try store.insert(text: "recovered", durationSec: 1)
+            try store.insert(Transcript(text: "recovered", durationSec: 1))
             #expect(try store.fetchRecent().map(\.text) == ["recovered"])
 
             let preserved = try FileManager.default.contentsOfDirectory(atPath: dir.path)
@@ -152,7 +152,7 @@ import Testing
     @Test func openWithRecoveryLeavesHealthyDatabaseAlone() async throws {
         try await withTemporaryDirectory { dir in
             let url = dir.appendingPathComponent("history.sqlite")
-            try HistoryStore(url: url).insert(text: "existing row", durationSec: 1)
+            try HistoryStore(url: url).insert(Transcript(text: "existing row", durationSec: 1))
 
             let store = HistoryStore.openWithRecovery(url: url)
             #expect(try store.fetchRecent().map(\.text) == ["existing row"])
@@ -195,7 +195,7 @@ import Testing
     @Test func openWithRecoveryLeavesLockedHealthyDatabaseUntouched() async throws {
         try await withTemporaryDirectory { dir in
             let url = dir.appendingPathComponent("history.sqlite")
-            try HistoryStore(url: url).insert(text: "kept safely", durationSec: 1)
+            try HistoryStore(url: url).insert(Transcript(text: "kept safely", durationSec: 1))
 
             let locker = try DatabaseQueue(path: url.path)
             let lockedStore: HistoryStore = try locker.writeWithoutTransaction { db in
@@ -224,8 +224,8 @@ import Testing
         // Chile springs forward at 00:00 -> 01:00 on 2026-09-06.
         let dstDay = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 12)))
         let previousDay = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 12)))
-        try store.insert(text: "one two three", durationSec: 1, createdAt: previousDay)
-        try store.insert(text: "four five", durationSec: 1, createdAt: dstDay)
+        try store.insert(Transcript(createdAt: previousDay, text: "one two three", durationSec: 1))
+        try store.insert(Transcript(createdAt: dstDay, text: "four five", durationSec: 1))
 
         let stats = try store.overviewStats(now: dstDay, calendar: calendar)
         #expect(stats.days.suffix(2).map(\.words) == [3, 2])
