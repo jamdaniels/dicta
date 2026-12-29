@@ -67,7 +67,11 @@ if ! DEVELOPER_DIR="$ACTOOL_DEVELOPER_DIR" xcrun actool "$ROOT_DIR/Resources/Ass
   --compile "$APP_RESOURCES" \
   --platform macosx \
   --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw "$INFO_PLIST")" \
-  >/dev/null 2>&1; then
+  >/dev/null 2>&1 || [ ! -f "$APP_RESOURCES/Assets.car" ]; then
+  if [ "$CONFIG" = "release" ]; then
+    echo "error: actool failed to produce Assets.car" >&2
+    exit 1
+  fi
   echo "warning: actool failed; app accent color will fall back to the system default" >&2
 fi
 

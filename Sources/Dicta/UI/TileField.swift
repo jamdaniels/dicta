@@ -34,7 +34,11 @@ struct TileField: View {
         .task(id: reduceMotion) {
             twinkling = []
             while !reduceMotion, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(.random(in: 0.8...2)))
+                do {
+                    try await Task.sleep(for: .seconds(.random(in: 0.8...2)))
+                } catch {
+                    break
+                }
                 // The next pick replaces this one, so these fade out as others come up.
                 twinkling = Set(Self.visible.shuffled().prefix(.random(in: 1...4)))
             }

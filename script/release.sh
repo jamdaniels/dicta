@@ -17,7 +17,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 VERSION="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
 TAG="v$VERSION"
 SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
-if [ -n "$(git ls-remote --tags origin "$TAG")" ]; then
+REMOTE_TAG="$(git ls-remote --tags origin "$TAG")"
+if [ -n "$REMOTE_TAG" ]; then
   echo "$TAG is already published. Raise CFBundleShortVersionString in Resources/Info.plist." >&2
   exit 1
 fi

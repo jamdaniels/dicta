@@ -9,10 +9,10 @@ import AppKit
 let root = URL(fileURLWithPath: CommandLine.arguments.first ?? ".")
     .deletingLastPathComponent() // script/
     .deletingLastPathComponent() // repo root
-let iconsetDir = root.appendingPathComponent("build/Dicta.iconset")
+let iconsetDir = FileManager.default.temporaryDirectory
+    .appendingPathComponent("Dicta-\(UUID().uuidString).iconset")
 let outputICNS = root.appendingPathComponent("Resources/Dicta.icns")
 
-try? FileManager.default.removeItem(at: iconsetDir)
 try FileManager.default.createDirectory(at: iconsetDir, withIntermediateDirectories: true)
 
 // Buddy paths in the 18x18 authoring space (top-left origin, y grows down).
@@ -105,6 +105,7 @@ proc.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 proc.arguments = ["-c", "icns", iconsetDir.path, "-o", outputICNS.path]
 try proc.run()
 proc.waitUntilExit()
+try? FileManager.default.removeItem(at: iconsetDir)
 guard proc.terminationStatus == 0 else {
     FileHandle.standardError.write("iconutil failed\n".data(using: .utf8)!)
     exit(1)

@@ -9,13 +9,17 @@ struct ToolbarSearch: View {
     @State private var isExpanded = false
     @State private var isFocused = false
     @State private var isHovered = false
+    @State private var focusRequest = 0
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
-            Button { setExpanded(true) } label: {
+            Button {
+                setExpanded(true)
+                focusRequest += 1
+            } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: isExpanded ? 13 : 16.5, weight: isExpanded ? .regular : .medium))
                     .foregroundStyle(isExpanded ? .secondary : .primary)
@@ -28,7 +32,7 @@ struct ToolbarSearch: View {
             .help(prompt)
             if isExpanded {
                 Group {
-                    SearchField(text: $text, isFocused: $isFocused, prompt: prompt, onClose: close)
+                    SearchField(text: $text, isFocused: $isFocused, focusRequest: focusRequest, prompt: prompt, onClose: close)
                     if !text.isEmpty {
                         Button("Clear", systemImage: "xmark.circle.fill", action: close)
                             .labelStyle(.iconOnly)
@@ -91,6 +95,7 @@ private struct AnimatedWidth: ViewModifier, Animatable {
 private struct SearchField: NSViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
+    let focusRequest: Int
     let prompt: String
     /// Called when the field is left empty, or on Escape.
     let onClose: () -> Void
@@ -113,14 +118,22 @@ private struct SearchField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
         if field.stringValue != text { field.stringValue = text }
+        if context.coordinator.lastFocusRequest != focusRequest {
+            context.coordinator.lastFocusRequest = focusRequest
+            field.window?.makeFirstResponder(field)
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: SearchField
+        var lastFocusRequest: Int
 
-        init(parent: SearchField) { self.parent = parent }
+        init(parent: SearchField) {
+            self.parent = parent
+            self.lastFocusRequest = parent.focusRequest
+        }
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
@@ -134,9 +147,14 @@ private struct SearchField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-            parent.onClose()
-            return true
+            if selector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.onClose()
+                return true
+            }
+            if selector == #selector(NSResponder.insertNewline(_:)) {
+                return true
+            }
+            return false
         }
     }
 }
