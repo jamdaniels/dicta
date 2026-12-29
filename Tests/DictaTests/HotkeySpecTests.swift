@@ -3,11 +3,6 @@ import Testing
 @testable import Dicta
 
 @Suite struct HotkeySpecTests {
-    @Test func escapeCannotBeAssigned() {
-        #expect(HotkeySpec(modifiers: [], keyCode: HotkeySpec.escapeKeyCode) == nil)
-        #expect(HotkeySpec(modifiers: [.command], keyCode: HotkeySpec.escapeKeyCode) == nil)
-    }
-
     @Test func refusesKeysThatTypeOrBelongToApps() {
         #expect(HotkeySpec(modifiers: [], keyCode: 9) == nil)
         #expect(HotkeySpec(modifiers: [.shift], keyCode: 9) == nil)

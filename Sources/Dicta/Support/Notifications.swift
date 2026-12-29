@@ -31,7 +31,7 @@ enum AppNotification {
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         Task {
             let center = UNUserNotificationCenter.current()
-            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
+            guard (try? await center.requestAuthorization(options: [.alert])) == true else {
                 AppLog.app.notice("notification not allowed: \(title, privacy: .public)")
                 return
             }

@@ -7,9 +7,7 @@ import Foundation
 enum KeyboardLayout {
     /// The key for Command-V in the current layout. Main thread only.
     static func pasteKeyCode() -> UInt16 {
-        let standard = UInt16(kVK_ANSI_V)
-        guard let layout = currentLayoutData() else { return standard }
-        return pasteKeyCode(in: layout)
+        currentLayoutData().map(pasteKeyCode(in:)) ?? UInt16(kVK_ANSI_V)
     }
 
     static func pasteKeyCode(in layout: Data) -> UInt16 {

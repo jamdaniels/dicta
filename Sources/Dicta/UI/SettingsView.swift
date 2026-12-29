@@ -59,7 +59,6 @@ private struct SettingsContent: View {
                 .contentMargins(.trailing, max(0, geometry.size.width - 560), for: .scrollContent)
             }
         }
-        .onAppear { state.refreshMicrophoneSelection() }
         .sheet(isPresented: $showingAPIKeySheet) {
             APIKeySheet(state: state, provider: state.transcriptionProvider)
         }
@@ -519,7 +518,6 @@ private struct SettingsContent: View {
             HStack(spacing: 8) {
                 if permissions.states[permission] == .granted {
                     SuccessLabel("Granted")
-                        .labelStyle(.titleAndIcon)
                 } else {
                     Button("Request") { permissions.request(permission) }
                     Button("Open Settings…") { permissions.openSettings(for: permission) }

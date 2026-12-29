@@ -91,7 +91,6 @@ final class PasteService {
         keyDown?.flags = .maskCommand
         keyUp?.flags = .maskCommand
         keyDown?.setIntegerValueField(.eventSourceUserData, value: PastePolicy.synthesizedPasteMarker)
-        keyUp?.setIntegerValueField(.eventSourceUserData, value: PastePolicy.synthesizedPasteMarker)
         keyDown?.post(tap: .cghidEventTap)
         keyUp?.post(tap: .cghidEventTap)
     }

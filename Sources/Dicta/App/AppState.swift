@@ -5,14 +5,14 @@ import SwiftUI
 
 @MainActor
 final class AppState: ObservableObject {
-    enum RecordingState: Equatable {
+    enum RecordingState {
         case idle
         case recording(startedAt: Date)
         case transcribing
         case failed(String)
     }
 
-    enum MicTestState: Equatable {
+    enum MicTestState {
         case idle
         case opening
         case running(level: Float)
@@ -20,7 +20,7 @@ final class AppState: ObservableObject {
         case failed(String)
     }
 
-    struct APIKeyStatus: Equatable {
+    struct APIKeyStatus {
         var isSaved = false
         var error: String?
 
@@ -117,8 +117,8 @@ final class AppState: ObservableObject {
     let historyStore: HistoryStore
     let recordingPlayer = RecordingPlayer()
     let updater = Updater()
-    private let cohereTranscriber: CohereTranscriber
-    private let parakeetTranscriber: FluidAudioTranscriber
+    private let cohereTranscriber = CohereTranscriber()
+    private let parakeetTranscriber = FluidAudioTranscriber()
     private let localModels: LocalModels
     let eventTap = EventTapMonitor()
     let pillWindow = RecordingPillWindow()
@@ -142,10 +142,6 @@ final class AppState: ObservableObject {
 
     init() {
         ModelFiles.pinVersions()
-        let cohereTranscriber = CohereTranscriber()
-        self.cohereTranscriber = cohereTranscriber
-        let parakeetTranscriber = FluidAudioTranscriber()
-        self.parakeetTranscriber = parakeetTranscriber
         localModels = LocalModels([.localParakeet: parakeetTranscriber, .localCohere: cohereTranscriber])
         #if DEBUG
         let mockHistory = MockHistory.isEnabled ? try? MockHistory.makeStore() : nil
@@ -176,7 +172,6 @@ final class AppState: ObservableObject {
             guard let encoded = try? JSONEncoder().encode(specs) else { return }
             hotkeySpecsData = encoded
             eventTap.update(specs: specs)
-            objectWillChange.send()
         }
     }
 
@@ -213,11 +208,8 @@ final class AppState: ObservableObject {
         // The tap can't be created until both permissions are granted, so try
         // again when a refresh finds them. start() does nothing if it's running.
         permissionsObserver = permissions.$states.sink { [weak self] states in
-            guard states[.accessibility] == .granted, states[.inputMonitoring] == .granted else { return }
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.shortcutFailed = !self.eventTap.start()
-            }
+            guard let self, states[.accessibility] == .granted, states[.inputMonitoring] == .granted else { return }
+            self.shortcutFailed = !self.eventTap.start()
         }
         refreshSelectedProviderState()
         // Without them the hotkey does nothing, and only the menu bar icon shows.
@@ -292,7 +284,6 @@ final class AppState: ObservableObject {
     func saveAPIKey(_ apiKey: String, for provider: TranscriptionProvider) {
         do {
             try provider.apiKeyStore?.save(apiKey)
-            apiKeyStatus[provider] = APIKeyStatus(isSaved: true)
             fallbackPolicy.reset(provider)
             refreshSelectedProviderState()
         } catch {
@@ -304,7 +295,6 @@ final class AppState: ObservableObject {
     func removeAPIKey(for provider: TranscriptionProvider) {
         do {
             try provider.apiKeyStore?.delete()
-            apiKeyStatus[provider] = APIKeyStatus()
             refreshSelectedProviderState()
         } catch {
             apiKeyStatus[provider, default: APIKeyStatus()].error = "Could not remove API key"
@@ -400,20 +390,10 @@ final class AppState: ObservableObject {
         eventTap.onHotkeyDown = { [weak self] in Task { @MainActor in self?.handleKeyDown() } }
         eventTap.onHotkeyUp = { [weak self] in Task { @MainActor in self?.handleKeyUp() } }
         eventTap.onOtherKeyDown = { [weak self] in Task { @MainActor in self?.handleOtherKeyDown() } }
-        // The tap callback runs on the main run loop (EventTapMonitor adds its
-        // source to CFRunLoopGetMain()), so hopping via assumeIsolated is safe and
-        // lets the tap know synchronously whether Esc was consumed.
-        eventTap.onEscape = { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return false }
-                return self.handleEscape()
-            }
-        }
-        // Synchronous for the same reason: the clipboard must be back before the
-        // paste reaches the frontmost app.
-        eventTap.onUserPaste = { [weak self] in
-            MainActor.assumeIsolated { self?.pasteService.restorePendingContents() }
-        }
+        // The tap callback runs on the main run loop, so it can ask synchronously
+        // whether Esc was consumed and restore the clipboard before the paste lands.
+        eventTap.onEscape = { [weak self] in self?.handleEscape() ?? false }
+        eventTap.onUserPaste = { [weak self] in self?.pasteService.restorePendingContents() }
     }
 
     private func configureRecorder() {
@@ -454,7 +434,6 @@ final class AppState: ObservableObject {
     }
 
     private func handleKeyDown() {
-        tapTimer?.invalidate()
         apply(hotkeyEngine.keyDown(now: Date()))
     }
 
@@ -595,7 +574,6 @@ final class AppState: ObservableObject {
         // Never let a new recording overlap the completion handler of the
         // previous transcription: that handler hides the pill and returns the
         // shared state to idle when it finishes.
-        guard !isRecording else { return }
         if case .transcribing = recordingState { return }
         cancelMicTest()
         // Keep the microphone from picking up a recording being played back.
@@ -671,15 +649,11 @@ final class AppState: ObservableObject {
         Task { [weak self] in
             try? await Task.sleep(for: Self.recorderTimeLimit)
             guard !Task.isCancelled, let self, session == self.recordingSession else { return }
-            self.replaceStuckRecorder()
+            self.recordingSession += 1
+            self.hotkeyEngine.reset()
+            self.replaceRecorder()
+            self.fail(withMessage: "Microphone not responding. Try again.")
         }
-    }
-
-    private func replaceStuckRecorder() {
-        recordingSession += 1
-        hotkeyEngine.reset()
-        replaceRecorder()
-        fail(withMessage: "Microphone not responding. Try again.")
     }
 
     /// CoreAudio calls can block forever, and everything queued on that
@@ -743,7 +717,7 @@ final class AppState: ObservableObject {
                         )
                     } catch {
                         AppLog.history.error("saving transcript failed: \(String(describing: error), privacy: .public)")
-                        if recordingState == .idle {
+                        if case .idle = recordingState {
                             pillWindow.showNotice("Could not save to history", systemImage: "exclamationmark.triangle.fill")
                             pillWindow.hide()
                         }
@@ -871,7 +845,7 @@ final class AppState: ObservableObject {
     private func fail(withMessage message: String) {
         recordingState = .failed(message)
         failureDismissTask?.cancel()
-        failureDismissTask = Task { @MainActor [weak self] in
+        failureDismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
             guard let self, !Task.isCancelled, case .failed = self.recordingState else { return }
             self.recordingState = .idle

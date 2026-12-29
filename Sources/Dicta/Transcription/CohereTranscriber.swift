@@ -55,7 +55,6 @@ actor CohereTranscriber: LocalTranscriber {
     }
 
     func load() async throws {
-        guard models == nil else { return }
         try files.verify()
         let directory = files.directory
         models = try await CoherePipeline.loadModels(

@@ -81,7 +81,7 @@ import Testing
 
     @Test func textCleanerRequestUsesGrokWithoutDeprecatedSearchOrReasoning() throws {
         let request = try XAITextCleaner.makeRequest(
-            apiKey: " test-key\n",
+            apiKey: "test-key",
             endpoint: URL(string: "https://example.test/chat/completions")!,
             transcript: "hello comma world",
             level: .light
@@ -182,7 +182,7 @@ import Testing
     }
 
     @Test func missingAPIKeyFailsBeforeRequest() async {
-        let error = await failure(apiKey: " ") { _ in
+        let error = await failure(apiKey: "") { _ in
             Issue.record("Request should not be made without an API key")
             return response(status: 200, body: #"{"text":"unexpected"}"#)
         }

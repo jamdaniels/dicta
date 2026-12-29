@@ -51,7 +51,6 @@ enum MenuBarIcon {
             )
             NSColor.black.setStroke()
             eyes.stroke()
-            NSGraphicsContext.current?.cgContext.setBlendMode(.normal)
             return true
         }
         image.isTemplate = true

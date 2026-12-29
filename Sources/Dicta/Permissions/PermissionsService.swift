@@ -72,14 +72,13 @@ final class PermissionsService: ObservableObject {
     /// Runs only while something is missing, to notice it being granted in
     /// System Settings.
     private var refreshTimer: Timer?
-    private var activationObserver: NSObjectProtocol?
 
     // String value of kAXTrustedCheckOptionPrompt; the C global is not concurrency-safe to reference.
     private static let axTrustedCheckOptionPromptKey = "AXTrustedCheckOptionPrompt"
 
     init() {
         refresh()
-        activationObserver = NotificationCenter.default.addObserver(
+        _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
             queue: .main
@@ -87,13 +86,6 @@ final class PermissionsService: ObservableObject {
             MainActor.assumeIsolated {
                 self?.refresh()
             }
-        }
-    }
-
-    isolated deinit {
-        refreshTimer?.invalidate()
-        if let activationObserver {
-            NotificationCenter.default.removeObserver(activationObserver)
         }
     }
 
@@ -144,10 +136,7 @@ final class PermissionsService: ObservableObject {
             AXIsProcessTrustedWithOptions(options)
             openSettings(for: .accessibility)
         case .inputMonitoring:
-            if !CGPreflightListenEventAccess() {
-                _ = CGRequestListenEventAccess()
-            }
-            if !CGPreflightListenEventAccess() {
+            if !CGRequestListenEventAccess() {
                 openSettings(for: .inputMonitoring)
             }
             refresh()

@@ -3,20 +3,9 @@ import Accelerate
 import CoreAudio
 import Foundation
 
-struct AudioRecorderPolicy {
-    let maxDuration: TimeInterval = 300
-    let sampleRate = 16_000.0
-
-    var maxSamples: Int {
-        Int(maxDuration * sampleRate)
-    }
-
-    func shouldAutoStop(sampleCount: Int) -> Bool {
-        sampleCount >= maxSamples
-    }
-}
-
 final class AudioRecorder: @unchecked Sendable {
+    private static let maxSamples = 5 * 60 * 16_000
+
     enum RecorderError: Error {
         case noInputDevice
         case inputStalled
@@ -30,7 +19,6 @@ final class AudioRecorder: @unchecked Sendable {
     private var capture: MicrophoneCapture?
     private var healthTimer: (any DispatchSourceTimer)?
     private let converter = DictaAudioConverter()
-    private let policy = AudioRecorderPolicy()
     private let analyzer = SpectrumAnalyzer()
 
     /// Opening and closing the input device blocks for 100 ms or more, so it
@@ -47,7 +35,6 @@ final class AudioRecorder: @unchecked Sendable {
     private var samples: [Float] = []
     private var latestRMS: Float = 0
     private var latestBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
-    private var didAutoStop = false
 
     var rmsLevel: Float {
         lock.withLock { latestRMS }
@@ -60,7 +47,7 @@ final class AudioRecorder: @unchecked Sendable {
 
     /// Starts capturing from the microphone with the given UID, or from the
     /// default input if that one is gone or can't be opened. Reports the UID
-    /// actually in use once audio is flowing.
+    /// actually in use once the input device is opened.
     func start(
         preferredUID: String,
         completion: @escaping @MainActor @Sendable (Result<String, any Error>) -> Void
@@ -99,8 +86,7 @@ final class AudioRecorder: @unchecked Sendable {
     private func startRecording(from deviceID: AudioDeviceID) throws {
         guard capture == nil else { return }
         lock.withLock {
-            samples.reserveCapacity(policy.maxSamples)
-            didAutoStop = false
+            samples.reserveCapacity(Self.maxSamples)
         }
         capture = try openCapture(deviceID: deviceID)
         let timer = DispatchSource.makeTimerSource(queue: controlQueue)
@@ -143,8 +129,8 @@ final class AudioRecorder: @unchecked Sendable {
         capture.stop()
         self.capture = nil
         return lock.withLock {
-            // The rate converter holds the last ~60 ms internally; drain it so
-            // the end of the utterance isn't clipped.
+            // Drain the rate converter's buffered tail so the end of the
+            // utterance isn't clipped.
             samples.append(contentsOf: converter.flush())
             // Leave nothing behind: the next recording shows its indicator
             // before audio flows and must not start with these levels.
@@ -163,11 +149,7 @@ final class AudioRecorder: @unchecked Sendable {
                 samples.append(contentsOf: converted)
                 latestRMS = Self.rms(converted)
                 latestBands = bands
-                if policy.shouldAutoStop(sampleCount: samples.count), !didAutoStop {
-                    didAutoStop = true
-                    return true
-                }
-                return false
+                return samples.count >= Self.maxSamples
             }
             if shouldAutoStop {
                 let callback = onAutoStop

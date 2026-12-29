@@ -22,7 +22,7 @@ private struct SetupStatus: ViewModifier {
                 if !notices.isEmpty, state.selectedSection != .settings {
                     ToolbarItem(placement: .primaryAction) {
                         Button { isPresented.toggle() } label: {
-                            if needsAction {
+                            if !pending.isEmpty {
                                 Label("Setup", systemImage: "exclamationmark.triangle.fill")
                                     .foregroundStyle(.orange)
                             } else {
@@ -47,8 +47,6 @@ private struct SetupStatus: ViewModifier {
     }
 
     private var pending: [String] { notices.filter { $0.pane != nil }.map(\.message) }
-
-    private var needsAction: Bool { !pending.isEmpty }
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 14) {

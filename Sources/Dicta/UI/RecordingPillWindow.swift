@@ -318,7 +318,6 @@ private struct RecordingPillView: View {
             if let message = model.message {
                 Label(message.text, systemImage: message.systemImage)
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.primary)
                     .fixedSize()
                     .blur(radius: (1 - model.messageVisibility) * PillMetrics.messageBlur)
                     .opacity(model.messageVisibility)

@@ -69,11 +69,9 @@ enum HotkeySpec: Codable, Equatable, Hashable {
         modifierKeys.contains { $0.key != code && flags.rawValue & $0.value.flagBit != 0 }
     }
 
-    /// Nil for Escape, which always cancels, and for keys that type text or
-    /// belong to apps: except for function keys, one needs Control, Option, or
-    /// Command with another modifier.
+    /// Nil for keys that type text or belong to apps: except for function keys,
+    /// one needs Control, Option, or Command with another modifier.
     init?(modifiers: ModifierSet, keyCode: UInt16) {
-        guard keyCode != Self.escapeKeyCode else { return nil }
         guard Self.functionKeyCodes.contains(keyCode)
             || !modifiers.isSubset(of: .shift) && modifiers != .command else { return nil }
         self = modifiers.isEmpty ? .key(keyCode) : .modifiedKey(modifiers: modifiers, keyCode: keyCode)

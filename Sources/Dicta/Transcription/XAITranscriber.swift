@@ -1,6 +1,6 @@
 import Foundation
 
-struct XAITranscriptionConfig: Sendable, Equatable {
+struct XAITranscriptionConfig: Sendable {
     /// Nil lets the model detect the language.
     var languageCode: String? = "en"
     /// Only has an effect in the languages Grok can format.
@@ -25,7 +25,7 @@ enum XAITranscriberError: Error {
     case emptyTranscript
 }
 
-struct XAITranscriber: Transcriber, @unchecked Sendable {
+struct XAITranscriber: Transcriber {
     private let apiKey: String
     private let config: XAITranscriptionConfig
     private let endpoint: URL
@@ -47,13 +47,12 @@ struct XAITranscriber: Transcriber, @unchecked Sendable {
     }
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
-        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else {
+        guard !apiKey.isEmpty else {
             throw XAITranscriberError.missingAPIKey
         }
 
         let request = Self.makeRequest(
-            apiKey: trimmedKey,
+            apiKey: apiKey,
             config: config,
             endpoint: endpoint,
             samples: samples

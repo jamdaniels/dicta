@@ -1,6 +1,6 @@
 import Foundation
 
-struct OpenRouterTranscriptionConfig: Sendable, Equatable {
+struct OpenRouterTranscriptionConfig: Sendable {
     var model: OpenRouterModel = .maiTranscribe
     /// ISO-639-1 code, or nil to let the model detect the language.
     var languageCode: String? = "en"
@@ -45,13 +45,12 @@ struct OpenRouterTranscriber: Transcriber {
     }
 
     func transcribe(samples: [Float]) async throws -> TranscriptionResult {
-        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else {
+        guard !apiKey.isEmpty else {
             throw OpenRouterTranscriberError.missingAPIKey
         }
 
         let request = Self.makeRequest(
-            apiKey: trimmedKey,
+            apiKey: apiKey,
             config: config,
             endpoint: endpoint,
             samples: samples

@@ -1,6 +1,6 @@
 import Foundation
 
-struct XAITextCleaner: @unchecked Sendable {
+struct XAITextCleaner: Sendable {
     enum CleanupError: Error {
         case cutOff
     }
@@ -85,7 +85,7 @@ struct XAITextCleaner: @unchecked Sendable {
         )
         return CloudTranscription.postRequest(
             endpoint: endpoint,
-            apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+            apiKey: apiKey,
             contentType: "application/json",
             body: try JSONEncoder().encode(body)
         )

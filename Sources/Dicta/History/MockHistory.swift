@@ -17,7 +17,9 @@ enum MockHistory {
         short explanation and maybe a small picture. If Thursday doesn't work for you, Friday morning is fine too.
         """
 
-    static func makeStore(now: Date = Date(), calendar: Calendar = .current) throws -> HistoryStore {
+    static func makeStore() throws -> HistoryStore {
+        let now = Date()
+        let calendar = Calendar.current
         let store = try HistoryStore(inMemoryInsteadOf: nil)
         let words = sentences.split(separator: " ")
         for (daysAgo, total) in wordsPerDay.enumerated() {

@@ -7,16 +7,12 @@ final class DictaAudioConverter {
     }
 
     private var cachedConverter: AVAudioConverter?
-    private var cachedInputFormat: AVAudioFormat?
-    private let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)
+    private let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
 
     func convert(buffer: AVAudioPCMBuffer) throws -> [Float] {
-        guard let targetFormat else {
-            throw ConverterError.unsupportedFormat
-        }
         var drained: [Float] = []
         let converter: AVAudioConverter
-        if let cachedConverter, cachedInputFormat == buffer.format {
+        if let cachedConverter, cachedConverter.inputFormat == buffer.format {
             converter = cachedConverter
         } else {
             guard let fresh = AVAudioConverter(from: buffer.format, to: targetFormat) else {
@@ -28,7 +24,6 @@ final class DictaAudioConverter {
                 drained = flush()
             }
             cachedConverter = fresh
-            cachedInputFormat = buffer.format
             converter = fresh
         }
 
@@ -38,20 +33,17 @@ final class DictaAudioConverter {
             throw ConverterError.unsupportedFormat
         }
 
-        final class InputState: @unchecked Sendable {
-            var didProvideInput = false
-        }
-        let inputState = InputState()
+        var didProvideInput = false
         var error: NSError?
         let status = converter.convert(to: output, error: &error) { _, outStatus in
-            if inputState.didProvideInput {
+            if didProvideInput {
                 // .noDataNow (not .endOfStream): the converter is reused for the
                 // next buffer, and ending the stream finalizes a sample-rate
                 // converter so later calls yield no output.
                 outStatus.pointee = .noDataNow
                 return nil
             }
-            inputState.didProvideInput = true
+            didProvideInput = true
             outStatus.pointee = .haveData
             return buffer
         }
@@ -63,12 +55,11 @@ final class DictaAudioConverter {
     }
 
     /// Drains the samples the rate converter is still holding internally
-    /// (~50–70 ms). Call once when the stream ends; the converter is reset
+    /// (up to ~14 ms). Call once when the stream ends; the converter is reset
     /// afterwards and will be recreated for the next stream.
     func flush() -> [Float] {
-        guard let converter = cachedConverter, let targetFormat else { return [] }
+        guard let converter = cachedConverter else { return [] }
         cachedConverter = nil
-        cachedInputFormat = nil
         guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: 8192) else { return [] }
         var error: NSError?
         let status = converter.convert(to: output, error: &error) { _, outStatus in

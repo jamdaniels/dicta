@@ -48,7 +48,7 @@ final class HistoryStore: ObservableObject {
     /// Non-nil when the database couldn't be opened normally at launch.
     let openWarning: String?
 
-    init(url: URL = AppPaths.historyDatabaseURL, openWarning: String? = nil) throws {
+    init(url: URL, openWarning: String? = nil) throws {
         let directory = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         Self.excludeFromBackups(directory)
@@ -65,7 +65,7 @@ final class HistoryStore: ObservableObject {
 
     /// `url` is the database that couldn't be opened, so that deleting the
     /// history still covers its files.
-    init(inMemoryInsteadOf url: URL? = nil, openWarning: String? = nil) throws {
+    init(inMemoryInsteadOf url: URL?, openWarning: String? = nil) throws {
         databaseURL = url
         isInMemory = true
         self.openWarning = openWarning
@@ -129,20 +129,14 @@ final class HistoryStore: ObservableObject {
     }
 
     private static func openInMemory(insteadOf url: URL, warning: String) -> HistoryStore {
-        do {
-            return try HistoryStore(inMemoryInsteadOf: url, openWarning: warning)
-        } catch {
-            // In-memory SQLite creation cannot realistically fail; if it does,
-            // nothing about the process is trustworthy.
-            fatalError("Failed to open in-memory history store: \(error)")
-        }
+        try! HistoryStore(inMemoryInsteadOf: url, openWarning: warning)
     }
 
-    /// Renames the database file and its SQLite sidecars so a fresh database
+    /// Renames the database file and its rollback journal so a fresh database
     /// can be created; the corrupt one is preserved for inspection.
     private static func moveCorruptDatabaseAside(at url: URL) {
         let suffix = ".corrupt-\(Int(Date().timeIntervalSince1970))"
-        for candidate in [url.path, url.path + "-journal", url.path + "-wal", url.path + "-shm"] {
+        for candidate in [url.path, url.path + "-journal"] {
             guard FileManager.default.fileExists(atPath: candidate) else { continue }
             try? FileManager.default.moveItem(
                 atPath: candidate,
@@ -218,7 +212,8 @@ final class HistoryStore: ObservableObject {
     }
 
     /// Pages in everything back to `day` and returns that day's latest transcript.
-    func loadLatest(on day: Date, calendar: Calendar = .current) throws -> Transcript? {
+    func loadLatest(on day: Date) throws -> Transcript? {
+        let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
         let count = try dbQueue.read { db in
             try Transcript.filter(Column("createdAt") >= start).fetchCount(db)
@@ -241,9 +236,8 @@ final class HistoryStore: ObservableObject {
         }
     }
 
-    func prune(now: Date = Date(), calendar: Calendar = .current) throws {
-        let cutoff = calendar.date(byAdding: .day, value: -Self.retentionDays, to: now)
-            ?? now.addingTimeInterval(-Double(Self.retentionDays) * 24 * 60 * 60)
+    func prune(now: Date = Date()) throws {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -Self.retentionDays, to: now)!
         _ = try dbQueue.write { db in
             try Transcript.filter(Column("createdAt") < cutoff).deleteAll(db)
         }
