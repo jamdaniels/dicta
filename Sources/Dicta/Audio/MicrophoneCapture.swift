@@ -8,6 +8,8 @@ import Foundation
 /// the default devices before another one can be selected, and sometimes leaves
 /// device listeners behind. A later engine then fails to select the microphone
 /// ("listener was already added") or hangs in `inputNode` for minutes.
+/// This is rare and doesn't reproduce on demand, so passing tests don't prove
+/// it is gone. AVCaptureSession uses the same audio unit internally.
 final class MicrophoneCapture: @unchecked Sendable {
     enum CaptureError: Error {
         case invalidFormat
