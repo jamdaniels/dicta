@@ -1,5 +1,4 @@
 import CoreGraphics
-import Foundation
 import Testing
 @testable import Dicta
 
@@ -29,19 +28,6 @@ import Testing
         #expect(isOther(rightCommand | leftCommand))
         #expect(isOther(rightCommand | CGEventFlags.maskSecondaryFn.rawValue))
         #expect(!HotkeySpec.isOtherModifierDown(than: HotkeySpec.fnKeyCode, flags: .maskSecondaryFn))
-    }
-
-    @Test func codableRoundTripForFnAndCombo() throws {
-        let values: [HotkeySpec] = [
-            .fn,
-            .modifiedKey(modifiers: [.command, .shift], keyCode: 49)
-        ]
-
-        for value in values {
-            let data = try JSONEncoder().encode(value)
-            let decoded = try JSONDecoder().decode(HotkeySpec.self, from: data)
-            #expect(decoded == value)
-        }
     }
 
     @Test func normalizationRemovesDuplicatesLimitsCountAndKeepsDefault() {

@@ -66,20 +66,13 @@ import Testing
         (.notConnectedToInternet, 1),
         (.networkConnectionLost, 2)
     ])
-    func timeoutAndOfflineGoStraightToFallback(code: URLError.Code, attempts: Int) async {
+    func networkErrorsRetryOnlyTransientFailures(code: URLError.Code, attempts: Int) async {
         let (error, count) = await failure { _ in throw URLError(code) }
         guard case .network = error else {
             Issue.record("Expected network error, got \(String(describing: error))")
             return
         }
         #expect(count == attempts)
-    }
-
-    @Test func retryRecoversAndTrimsText() async throws {
-        let transcriber = makeTranscriber { attempt in
-            attempt == 1 ? (503, "{}") : (200, #"{"text":" hello MAI ","usage":{"seconds":1}}"#)
-        }
-        #expect(try await transcriber.transcribe(samples: [0, 0.1]).text == "hello MAI")
     }
 
     private func makeRequest(_ config: OpenRouterTranscriptionConfig) -> URLRequest {

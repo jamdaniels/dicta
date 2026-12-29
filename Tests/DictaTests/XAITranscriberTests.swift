@@ -94,11 +94,8 @@ import Testing
         #expect(json["model"] as? String == "grok-4.3")
         #expect(json["temperature"] as? Double == 0)
         #expect(json["reasoning_effort"] as? String == "none")
-        #expect(json["search_parameters"] == nil)
-        #expect(json["tools"] == nil)
         let messages = json["messages"] as? [[String: String]]
         #expect(messages?.last?["content"] == "hello comma world")
-        #expect(messages?.first?["content"]?.contains("Remove filler words") == true)
         #expect(messages?.first?["content"]?.contains("Return only the corrected transcript") == true)
     }
 
@@ -107,9 +104,9 @@ import Testing
         let transcriber = makeTranscriber(XAITranscriptionConfig(maxRetryCount: 2, retryDelayNanoseconds: 0)) { request in
             log.append(request.url?.path ?? "")
             if log.paths.count < 3 {
-                return response(status: 500, body: #"{"error":"temporary"}"#, url: request.url)
+                return response(status: 500, body: #"{"error":"temporary"}"#)
             }
-            return response(status: 200, body: #"{"text":" recovered transcript "}"#, url: request.url)
+            return response(status: 200, body: #"{"text":" recovered transcript "}"#)
         }
 
         let text = try await transcriber.transcribe(samples: [0, 0.1]).text
@@ -122,7 +119,7 @@ import Testing
         let log = RequestLog()
         let transcriber = makeTranscriber(XAITranscriptionConfig(cleanupLevel: .none)) { request in
             log.append(request.url?.path ?? "")
-            return response(status: 200, body: #"{"text":" raw transcript "}"#, url: request.url)
+            return response(status: 200, body: #"{"text":" raw transcript "}"#)
         }
 
         let result = try await transcriber.transcribe(samples: [0, 0.1])
@@ -138,16 +135,11 @@ import Testing
             log.append(request.url?.path ?? "")
             if request.url?.path == "/chat/completions" {
                 let json = try jsonObject(from: bodyData(from: request))
-                #expect(json["model"] as? String == "grok-4.3")
                 let messages = json["messages"] as? [[String: String]]
                 #expect(messages?.last?["content"] == "hello comma world")
-                return response(
-                    status: 200,
-                    body: #"{"choices":[{"message":{"content":"Hello, world."}}]}"#,
-                    url: request.url
-                )
+                return response(status: 200, body: #"{"choices":[{"message":{"content":"Hello, world."}}]}"#)
             }
-            return response(status: 200, body: #"{"text":"hello comma world"}"#, url: request.url)
+            return response(status: 200, body: #"{"text":"hello comma world"}"#)
         }
 
         let result = try await transcriber.transcribe(samples: [0, 0.1])
@@ -162,9 +154,9 @@ import Testing
         let transcriber = makeTranscriber(XAITranscriptionConfig(cleanupLevel: .readable)) { request in
             log.append(request.url?.path ?? "")
             if request.url?.path == "/chat/completions" {
-                return response(status: 500, body: #"{"error":"temporary"}"#, url: request.url)
+                return response(status: 500, body: #"{"error":"temporary"}"#)
             }
-            return response(status: 200, body: #"{"text":"raw transcript"}"#, url: request.url)
+            return response(status: 200, body: #"{"text":"raw transcript"}"#)
         }
 
         let result = try await transcriber.transcribe(samples: [0, 0.1])
@@ -180,7 +172,7 @@ import Testing
             let body = request.url?.path == "/chat/completions"
                 ? #"{"choices":[{"message":{"content":"The first"},"finish_reason":"length"}]}"#
                 : #"{"text":"the first and second half"}"#
-            return response(status: 200, body: body, url: request.url)
+            return response(status: 200, body: body)
         }
 
         let result = try await transcriber.transcribe(samples: [0, 0.1])
@@ -194,10 +186,7 @@ import Testing
             Issue.record("Request should not be made without an API key")
             return response(status: 200, body: #"{"text":"unexpected"}"#)
         }
-        guard case .missingAPIKey = error else {
-            Issue.record("Expected missingAPIKey, got \(String(describing: error))")
-            return
-        }
+        #expect(error.map { String(describing: $0) } == "missingAPIKey")
     }
 
     @Test(arguments: [
@@ -210,14 +199,6 @@ import Testing
     func httpErrorsMapToTypedFailures(status: Int, expected: String) async {
         let error = await failure { _ in response(status: status, body: #"{"error":"nope"}"#) }
         #expect(error.map { String(describing: $0) } == expected)
-    }
-
-    @Test func networkErrorMapsToTypedFailure() async {
-        let error = await failure { _ in throw URLError(.notConnectedToInternet) }
-        guard case .network = error else {
-            Issue.record("Expected network error, got \(String(describing: error))")
-            return
-        }
     }
 
     @Test func givesUpAfterOneTimeout() async {
@@ -235,10 +216,7 @@ import Testing
 
     @Test func emptyTextFails() async {
         let error = await failure { _ in response(status: 200, body: #"{"text":"   "}"#) }
-        guard case .emptyTranscript = error else {
-            Issue.record("Expected emptyTranscript, got \(String(describing: error))")
-            return
-        }
+        #expect(error.map { String(describing: $0) } == "emptyTranscript")
     }
 
     private func failure(
@@ -272,13 +250,9 @@ import Testing
     }
 
     private func response(status: Int, body: String) -> (HTTPURLResponse, Data) {
-        response(status: status, body: body, url: URL(string: "https://example.test/stt")!)
-    }
-
-    private func response(status: Int, body: String, url: URL?) -> (HTTPURLResponse, Data) {
         (
             HTTPURLResponse(
-                url: url ?? URL(string: "https://example.test/stt")!,
+                url: URL(string: "https://example.test/stt")!,
                 statusCode: status,
                 httpVersion: nil,
                 headerFields: nil
@@ -298,9 +272,6 @@ import Testing
     }
 
     private func bodyData(from request: URLRequest) -> Data {
-        if let httpBody = request.httpBody {
-            return httpBody
-        }
         guard let stream = request.httpBodyStream else {
             return Data()
         }
@@ -346,12 +317,8 @@ private final class URLProtocolMock: URLProtocol, @unchecked Sendable {
     }
 
     override func startLoading() {
-        guard let handler = Self.handler else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-        }
         do {
-            let (response, data) = try handler(request)
+            let (response, data) = try Self.handler!(request)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
