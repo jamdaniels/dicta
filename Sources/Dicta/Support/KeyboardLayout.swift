@@ -1,8 +1,9 @@
 import Carbon.HIToolbox
 import CoreGraphics
+import Foundation
 
-/// Finds keys by what they type with Command held. Key codes are physical
-/// positions, so on layouts such as Dvorak the V is on another key.
+/// Translates physical key codes using the active keyboard layout (for example,
+/// Dvorak moves V and German swaps Y and Z).
 enum KeyboardLayout {
     /// The key for Command-V in the current layout. Main thread only.
     static func pasteKeyCode() -> UInt16 {
@@ -13,7 +14,25 @@ enum KeyboardLayout {
 
     static func pasteKeyCode(in layout: Data) -> UInt16 {
         let standard = UInt16(kVK_ANSI_V)
-        return ([standard] + Array(0..<128)).first { character(for: $0, in: layout) == "v" } ?? standard
+        return ([standard] + Array(0..<128)).first {
+            character(for: $0, modifiers: UInt32(cmdKey >> 8), in: layout)?.lowercased() == "v"
+        } ?? standard
+    }
+
+    /// Display label for a printable key in the current layout. Main thread only.
+    static func keyLabel(for keyCode: UInt16) -> String? {
+        guard Thread.isMainThread, let layout = currentLayoutData() else { return nil }
+        return keyLabel(for: keyCode, in: layout)
+    }
+
+    static func keyLabel(for keyCode: UInt16, in layout: Data) -> String? {
+        guard let raw = character(for: keyCode, modifiers: 0, in: layout) else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.unicodeScalars.allSatisfy({ CharacterSet.controlCharacters.contains($0) }) else {
+            return nil
+        }
+        return trimmed.localizedUppercase
     }
 
     private static func currentLayoutData() -> Data? {
@@ -22,7 +41,7 @@ enum KeyboardLayout {
         return Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
     }
 
-    private static func character(for keyCode: UInt16, in layout: Data) -> String? {
+    private static func character(for keyCode: UInt16, modifiers: UInt32, in layout: Data) -> String? {
         layout.withUnsafeBytes { bytes in
             guard let base = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
             var deadKeyState: UInt32 = 0
@@ -32,7 +51,7 @@ enum KeyboardLayout {
                 base,
                 keyCode,
                 UInt16(kUCKeyActionDown),
-                UInt32(cmdKey >> 8),
+                modifiers,
                 UInt32(LMGetKbdType()),
                 OptionBits(kUCKeyTranslateNoDeadKeysMask),
                 &deadKeyState,
@@ -40,7 +59,7 @@ enum KeyboardLayout {
                 &length,
                 &characters
             )
-            return status == noErr ? String(utf16CodeUnits: characters, count: length).lowercased() : nil
+            return status == noErr ? String(utf16CodeUnits: characters, count: length) : nil
         }
     }
 }

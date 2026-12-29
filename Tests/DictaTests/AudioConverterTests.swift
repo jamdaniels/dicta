@@ -50,4 +50,25 @@ import Testing
             #expect((samples.map(abs).max() ?? 0) > 0.1, "iteration \(iteration) produced silence")
         }
     }
+
+    @Test func formatChangeDrainsPreviousConverter() throws {
+        func makeBuffer(sampleRate: Double, frames: AVAudioFrameCount) -> AVAudioPCMBuffer {
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+            buffer.frameLength = frames
+            let data = buffer.floatChannelData![0]
+            for frame in 0..<Int(frames) {
+                data[frame] = sin(Float(frame) * 2 * .pi * 440 / Float(sampleRate)) * 0.5
+            }
+            return buffer
+        }
+
+        let converter = DictaAudioConverter()
+        let first = try converter.convert(buffer: makeBuffer(sampleRate: 48_000, frames: 24_000))
+        let second = try converter.convert(buffer: makeBuffer(sampleRate: 44_100, frames: 22_050))
+        let tail = converter.flush()
+        let total = first.count + second.count + tail.count
+        // 0.5 s at 48 kHz + 0.5 s at 44.1 kHz = 1.0 s = 16,000 samples at 16 kHz.
+        #expect(abs(total - 16_000) < 100)
+    }
 }

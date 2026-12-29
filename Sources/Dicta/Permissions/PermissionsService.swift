@@ -131,9 +131,13 @@ final class PermissionsService: ObservableObject {
     func request(_ permission: Permission) {
         switch permission {
         case .microphone:
-            Task {
-                _ = await AVCaptureDevice.requestAccess(for: .audio)
-                refresh()
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                Task {
+                    _ = await AVCaptureDevice.requestAccess(for: .audio)
+                    refresh()
+                }
+            } else {
+                openSettings(for: .microphone)
             }
         case .accessibility:
             let options = [Self.axTrustedCheckOptionPromptKey: true] as CFDictionary

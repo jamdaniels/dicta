@@ -49,4 +49,15 @@ import Testing
         #expect(HotkeySpec.normalized([.fn, .fn, .key(49)]) == [.fn, .key(49)])
         #expect(HotkeySpec.normalized([.fn, .key(49), .key(36)]) == [.fn, .key(49)])
     }
+
+    @Test func namesHighFunctionKeys() {
+        #expect(HotkeySpec.key(105).displayName == "F13")
+        #expect(HotkeySpec.key(107).displayName == "F14")
+        #expect(HotkeySpec.key(113).displayName == "F15")
+        #expect(HotkeySpec.key(106).displayName == "F16")
+        #expect(HotkeySpec.key(64).displayName == "F17")
+        #expect(HotkeySpec.key(79).displayName == "F18")
+        #expect(HotkeySpec.key(80).displayName == "F19")
+        #expect(HotkeySpec.key(90).displayName == "F20")
+    }
 }

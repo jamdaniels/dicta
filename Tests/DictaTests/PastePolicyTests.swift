@@ -68,6 +68,14 @@ import Testing
         #expect(KeyboardLayout.pasteKeyCode(in: try layout("com.apple.keylayout.DVORAK-QWERTYCMD")) == UInt16(kVK_ANSI_V))
     }
 
+    @Test func labelsKeysUsingTheLayout() throws {
+        let us = try layout("com.apple.keylayout.US")
+        let german = try layout("com.apple.keylayout.German")
+        #expect(KeyboardLayout.keyLabel(for: UInt16(kVK_ANSI_Z), in: us) == "Z")
+        #expect(KeyboardLayout.keyLabel(for: UInt16(kVK_ANSI_Z), in: german) == "Y")
+        #expect(KeyboardLayout.keyLabel(for: UInt16(kVK_ANSI_Y), in: german) == "Z")
+    }
+
     private func layout(_ id: String) throws -> Data {
         let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
         let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource]

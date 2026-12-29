@@ -24,6 +24,7 @@ final class EventTapMonitor {
             // is intentionally passed through. End our logical press now so it
             // cannot remain stuck after capture finishes.
             if isSuspended, !oldValue {
+                swallowingEscape = false
                 releaseActiveHotkey()
             }
         }
@@ -34,6 +35,11 @@ final class EventTapMonitor {
     /// The hotkey currently held down, if any. Only this hotkey's release
     /// fires `onHotkeyUp`, so binding several hotkeys never crosses wires.
     private var activeSpec: HotkeySpec?
+    /// True after `onOtherKeyDown` canceled the current modifier-only press.
+    private var activeSpecCanceled = false
+    /// Swallows autorepeat and keyUp after an Escape canceled a dictation so
+    /// holding Esc doesn't leak into the frontmost app.
+    private var swallowingEscape = false
 
     func update(specs: [HotkeySpec]) {
         releaseActiveHotkey()
@@ -75,6 +81,9 @@ final class EventTapMonitor {
             if let activeSpec, !activeSpec.isPhysicallyDown {
                 releaseActiveHotkey()
             }
+            if swallowingEscape, !CGEventSource.keyState(.hidSystemState, key: HotkeySpec.escapeKeyCode) {
+                swallowingEscape = false
+            }
             return Unmanaged.passUnretained(event)
         }
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
@@ -94,28 +103,51 @@ final class EventTapMonitor {
         case .flagsChanged:
             handleFlags(event)
         case .keyDown:
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if keyCode == HotkeySpec.escapeKeyCode {
-                if onEscape?() == true { return nil }
+                if swallowingEscape, isRepeat { return nil }
+                if !isRepeat, onEscape?() == true {
+                    swallowingEscape = true
+                    return nil
+                }
+                swallowingEscape = false
                 break
             }
-            // While the hotkey is held, swallow autorepeat events so they
+            // While a key hotkey is held, swallow autorepeat events so they
             // neither retrigger the engine nor type into the focused app.
-            if let activeSpec {
-                if keyCode == activeSpec.keyCode { return nil }
-                if activeSpec.keyCode == nil { onOtherKeyDown?() }
-            }
-            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-            if activeSpec == nil, !isRepeat,
+            if let activeSpec, keyCode == activeSpec.keyCode { return nil }
+            // Also allow a modified-key hotkey (e.g. ⌥Space) to take over when
+            // its modifier alone (e.g. Right ⌥) is also bound.
+            if activeSpec == nil || activeSpec?.keyCode == nil, !isRepeat,
                let match = specs.first(where: { $0.matches(keyCode: keyCode, flags: event.flags) }) {
-                activeSpec = match
-                onHotkeyDown?()
+                if activeSpec == nil {
+                    activeSpec = match
+                    activeSpecCanceled = false
+                    onHotkeyDown?()
+                } else if activeSpecCanceled {
+                    onHotkeyUp?()
+                    activeSpec = match
+                    activeSpecCanceled = false
+                    onHotkeyDown?()
+                } else {
+                    activeSpec = match
+                }
                 return nil
             }
+            if let activeSpec, activeSpec.keyCode == nil {
+                activeSpecCanceled = true
+                onOtherKeyDown?()
+            }
         case .keyUp:
+            if keyCode == HotkeySpec.escapeKeyCode, swallowingEscape {
+                swallowingEscape = false
+                return nil
+            }
             // Match the key code alone: modifiers are often released before
             // the key itself, so flags may no longer match the spec here.
             if let activeSpec, keyCode == activeSpec.keyCode {
                 self.activeSpec = nil
+                activeSpecCanceled = false
                 onHotkeyUp?()
                 return nil
             }
@@ -131,9 +163,11 @@ final class EventTapMonitor {
         if let activeSpec {
             if let isDown = modifierDown(for: activeSpec, event: event), !isDown {
                 self.activeSpec = nil
+                activeSpecCanceled = false
                 onHotkeyUp?()
             } else if let code = activeSpec.modifierKeyCode,
                       HotkeySpec.isOtherModifierDown(than: code, flags: event.flags) {
+                activeSpecCanceled = true
                 onOtherKeyDown?()
             }
             return
@@ -144,6 +178,7 @@ final class EventTapMonitor {
         guard !HotkeySpec.isOtherModifierDown(than: keyCode, flags: event.flags) else { return }
         for spec in specs where spec.modifierKeyCode == keyCode && modifierDown(for: spec, event: event) == true {
             activeSpec = spec
+            activeSpecCanceled = false
             onHotkeyDown?()
             return
         }
@@ -166,6 +201,7 @@ final class EventTapMonitor {
     private func releaseActiveHotkey() {
         guard activeSpec != nil else { return }
         activeSpec = nil
+        activeSpecCanceled = false
         onHotkeyUp?()
     }
 }

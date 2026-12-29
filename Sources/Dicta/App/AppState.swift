@@ -511,6 +511,11 @@ final class AppState: ObservableObject {
     /// whole capture path without involving the model.
     func runMicTest() {
         guard !isRecording, micTestTask == nil else { return }
+        if permissions.states[.microphone] != .granted { permissions.refresh() }
+        guard permissions.states[.microphone] == .granted else {
+            micTestState = .failed("Microphone permission required")
+            return
+        }
         micTestState = .opening
         let expectedUID = activeMicrophoneUID
         micTestTask = Task { [weak self] in
@@ -639,6 +644,7 @@ final class AppState: ObservableObject {
         AppLog.recording.error("recording start failed: \(String(describing: error), privacy: .public)")
         if case AudioRecorder.RecorderError.noInputDevice = error {
             openSettings(.dictation)
+            openMainWindow()
             fail(withMessage: "No mic selected")
         } else {
             fail(withMessage: "Could not start the microphone")

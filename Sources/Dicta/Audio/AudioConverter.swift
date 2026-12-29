@@ -14,6 +14,7 @@ final class DictaAudioConverter {
         guard let targetFormat else {
             throw ConverterError.unsupportedFormat
         }
+        var drained: [Float] = []
         let converter: AVAudioConverter
         if let cachedConverter, cachedInputFormat == buffer.format {
             converter = cachedConverter
@@ -23,6 +24,9 @@ final class DictaAudioConverter {
             }
             // Always the first channel; the default map is silent beyond stereo.
             fresh.channelMap = [0]
+            if cachedConverter != nil {
+                drained = flush()
+            }
             cachedConverter = fresh
             cachedInputFormat = buffer.format
             converter = fresh
@@ -54,7 +58,8 @@ final class DictaAudioConverter {
         guard status != .error, error == nil, let channel = output.floatChannelData?[0] else {
             throw error ?? ConverterError.conversionFailed
         }
-        return Array(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
+        let converted = Array(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
+        return drained.isEmpty ? converted : drained + converted
     }
 
     /// Drains the samples the rate converter is still holding internally
