@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import GRDB
 import Testing
 @testable import Dicta
 
@@ -81,7 +82,10 @@ import Testing
     @Test func savedRecordingIsPlayableUntilPruned() throws {
         let store = try HistoryStore(inMemoryInsteadOf: nil)
         defer { try? FileManager.default.removeItem(at: store.recordingsDirectory) }
-        let samples = (0..<32_000).map { Float(sin(Double($0) * 2 * .pi * 440 / 16_000)) * 0.5 }
+        let samples: [Float] = (0..<32_000).map { index in
+            let phase = Double(index) * 2.0 * .pi * 440.0 / 16_000.0
+            return Float(sin(phase)) * 0.5
+        }
         let fileName = try RecordingFile.write(samples: samples, to: store.recordingsDirectory)
         try store.insert(text: "spoken", durationSec: 2, audioFileName: fileName)
 
@@ -186,5 +190,44 @@ import Testing
             try store.deleteAll()
             #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
         }
+    }
+
+    @Test func openWithRecoveryLeavesLockedHealthyDatabaseUntouched() async throws {
+        try await withTemporaryDirectory { dir in
+            let url = dir.appendingPathComponent("history.sqlite")
+            try HistoryStore(url: url).insert(text: "kept safely", durationSec: 1)
+
+            let locker = try DatabaseQueue(path: url.path)
+            let lockedStore: HistoryStore = try locker.writeWithoutTransaction { db in
+                try db.execute(sql: "BEGIN EXCLUSIVE")
+                defer { try? db.execute(sql: "ROLLBACK") }
+                return HistoryStore.openWithRecovery(url: url)
+            }
+
+            #expect(lockedStore.openWarning != nil)
+            let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            #expect(files.filter { $0.contains(".corrupt-") }.isEmpty)
+            // Pruning an in-memory fallback must never delete the untouched database.
+            try lockedStore.prune(now: Date().addingTimeInterval(31 * 24 * 60 * 60))
+            #expect(FileManager.default.fileExists(atPath: url.path))
+
+            let reopened = HistoryStore.openWithRecovery(url: url)
+            #expect(reopened.openWarning == nil)
+            #expect(try reopened.fetchRecent().map(\.text) == ["kept safely"])
+        }
+    }
+
+    @Test func overviewStatsCountsEarlierDaysWhenMidnightIsSkippedByDST() throws {
+        let store = try HistoryStore(inMemoryInsteadOf: nil)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Santiago"))
+        // Chile springs forward at 00:00 -> 01:00 on 2026-09-06.
+        let dstDay = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 12)))
+        let previousDay = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 12)))
+        try store.insert(text: "one two three", durationSec: 1, createdAt: previousDay)
+        try store.insert(text: "four five", durationSec: 1, createdAt: dstDay)
+
+        let stats = try store.overviewStats(now: dstDay, calendar: calendar)
+        #expect(stats.days.suffix(2).map(\.words) == [3, 2])
     }
 }

@@ -163,7 +163,11 @@ private struct OverviewContent: View {
     }
 
     private func refresh() {
-        stats = (try? store.overviewStats()) ?? HistoryStore.OverviewStats()
+        do {
+            stats = try store.overviewStats()
+        } catch {
+            AppLog.history.error("loading overview stats failed: \(String(describing: error), privacy: .public)")
+        }
     }
 }
 

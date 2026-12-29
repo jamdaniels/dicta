@@ -45,13 +45,16 @@ final class HistoryStore: ObservableObject {
     private var loadedLimit = HistoryStore.pageSize
     @Published private(set) var recent: [Transcript] = []
     @Published private(set) var hasMore = false
+    /// Non-nil when the database couldn't be opened normally at launch.
+    let openWarning: String?
 
-    init(url: URL = AppPaths.historyDatabaseURL) throws {
+    init(url: URL = AppPaths.historyDatabaseURL, openWarning: String? = nil) throws {
         let directory = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         Self.excludeFromBackups(directory)
         databaseURL = url
         isInMemory = false
+        self.openWarning = openWarning
         recordingsDirectory = Self.recordingsDirectory(besides: url)
         var configuration = Configuration()
         // Overwrite deleted transcripts instead of leaving them in free space.
@@ -62,9 +65,10 @@ final class HistoryStore: ObservableObject {
 
     /// `url` is the database that couldn't be opened, so that deleting the
     /// history still covers its files.
-    init(inMemoryInsteadOf url: URL? = nil) throws {
+    init(inMemoryInsteadOf url: URL? = nil, openWarning: String? = nil) throws {
         databaseURL = url
         isInMemory = true
+        self.openWarning = openWarning
         recordingsDirectory = url.map(Self.recordingsDirectory) ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("Dicta-Recordings-\(UUID().uuidString)", isDirectory: true)
         dbQueue = try DatabaseQueue()
@@ -87,23 +91,46 @@ final class HistoryStore: ObservableObject {
         url.deletingLastPathComponent().appendingPathComponent("Recordings", isDirectory: true)
     }
 
-    /// Opens the history database, recovering from a corrupt or unopenable file
-    /// by moving it aside and starting fresh. History is never worth crashing
-    /// the app for: the last resort is an in-memory store for this session.
+    /// Opens the history database, recovering from a corrupt file by moving it
+    /// aside and starting fresh. Non-corruption errors (such as a lock from
+    /// another process) leave the file untouched and fall back to an in-memory
+    /// store for this session.
     static func openWithRecovery(url: URL = AppPaths.historyDatabaseURL) -> HistoryStore {
         do {
             return try HistoryStore(url: url)
         } catch {
-            AppLog.history.error("history database open failed, moving it aside: \(String(describing: error), privacy: .public)")
+            guard isCorruptionError(error) else {
+                AppLog.history.error("history database open failed, leaving file in place and falling back to in-memory: \(String(describing: error), privacy: .public)")
+                return openInMemory(
+                    insteadOf: url,
+                    warning: "History couldn't be opened. New dictations won't be saved this session."
+                )
+            }
+            AppLog.history.error("history database is corrupt, moving it aside: \(String(describing: error), privacy: .public)")
         }
         moveCorruptDatabaseAside(at: url)
         do {
-            return try HistoryStore(url: url)
+            return try HistoryStore(
+                url: url,
+                openWarning: "Previous history was damaged and couldn't be opened."
+            )
         } catch {
             AppLog.history.error("fresh history database failed too, falling back to in-memory: \(String(describing: error), privacy: .public)")
         }
+        return openInMemory(
+            insteadOf: url,
+            warning: "History couldn't be opened. New dictations won't be saved this session."
+        )
+    }
+
+    private static func isCorruptionError(_ error: Error) -> Bool {
+        guard let dbError = error as? DatabaseError else { return false }
+        return dbError.resultCode == .SQLITE_CORRUPT || dbError.resultCode == .SQLITE_NOTADB
+    }
+
+    private static func openInMemory(insteadOf url: URL, warning: String) -> HistoryStore {
         do {
-            return try HistoryStore(inMemoryInsteadOf: url)
+            return try HistoryStore(inMemoryInsteadOf: url, openWarning: warning)
         } catch {
             // In-memory SQLite creation cannot realistically fail; if it does,
             // nothing about the process is trustworthy.
@@ -115,7 +142,7 @@ final class HistoryStore: ObservableObject {
     /// can be created; the corrupt one is preserved for inspection.
     private static func moveCorruptDatabaseAside(at url: URL) {
         let suffix = ".corrupt-\(Int(Date().timeIntervalSince1970))"
-        for candidate in [url.path, url.path + "-wal", url.path + "-shm"] {
+        for candidate in [url.path, url.path + "-journal", url.path + "-wal", url.path + "-shm"] {
             guard FileManager.default.fileExists(atPath: candidate) else { continue }
             try? FileManager.default.moveItem(
                 atPath: candidate,
@@ -233,18 +260,21 @@ final class HistoryStore: ObservableObject {
         if fileManager.fileExists(atPath: recordingsDirectory.path) {
             try fileManager.removeItem(at: recordingsDirectory)
         }
-        for file in try unusedDatabaseFiles() {
+        for file in try unusedDatabaseFiles(includeLiveWhenInMemory: true) {
             try fileManager.removeItem(at: file)
         }
     }
 
-    /// Databases that were moved aside as corrupt, and the one that this
-    /// in-memory store replaces.
-    private func unusedDatabaseFiles() throws -> [URL] {
+    /// Databases that were moved aside as corrupt, and optionally the one that
+    /// this in-memory store replaces.
+    private func unusedDatabaseFiles(includeLiveWhenInMemory: Bool) throws -> [URL] {
         guard let databaseURL else { return [] }
         let directory = databaseURL.deletingLastPathComponent()
         return try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            .filter { $0.hasPrefix(databaseURL.lastPathComponent) && (isInMemory || $0.contains(".corrupt-")) }
+            .filter {
+                $0.hasPrefix(databaseURL.lastPathComponent)
+                    && ($0.contains(".corrupt-") || (includeLiveWhenInMemory && isInMemory))
+            }
             .map { directory.appendingPathComponent($0) }
     }
 
@@ -256,7 +286,7 @@ final class HistoryStore: ObservableObject {
             at: recordingsDirectory,
             includingPropertiesForKeys: [.contentModificationDateKey]
         )) ?? []
-        for file in recordings + ((try? unusedDatabaseFiles()) ?? []) {
+        for file in recordings + ((try? unusedDatabaseFiles(includeLiveWhenInMemory: false)) ?? []) {
             guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                   modified < cutoff else { continue }
             try? FileManager.default.removeItem(at: file)
@@ -281,7 +311,8 @@ final class HistoryStore: ObservableObject {
         }
         var stats = OverviewStats(todayTranscriptions: byDay[today]?.count ?? 0)
         for daysAgo in (0..<Self.retentionDays).reversed() {
-            guard let date = calendar.date(byAdding: .day, value: -daysAgo, to: today) else { continue }
+            guard let shifted = calendar.date(byAdding: .day, value: -daysAgo, to: today) else { continue }
+            let date = calendar.startOfDay(for: shifted)
             let transcripts = byDay[date] ?? []
             stats.days.append(DayTotal(date: date, words: transcripts.reduce(0) { $0 + $1.wordCount }))
             stats.speakingTime += transcripts.reduce(0) { $0 + $1.durationSec }

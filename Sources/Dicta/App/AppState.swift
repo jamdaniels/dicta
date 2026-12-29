@@ -343,9 +343,13 @@ final class AppState: ObservableObject {
 
     /// Opens History at the latest dictation of `day`.
     func openHistory(on day: Date) {
-        guard let transcript = try? historyStore.loadLatest(on: day) else { return }
-        selectedTranscriptID = transcript.id
-        selectedSection = .history
+        do {
+            guard let transcript = try historyStore.loadLatest(on: day) else { return }
+            selectedTranscriptID = transcript.id
+            selectedSection = .history
+        } catch {
+            AppLog.history.error("opening history for day failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     var microphones: [MicrophoneDevice] { microphoneSelection.devices }
@@ -735,6 +739,10 @@ final class AppState: ObservableObject {
                         )
                     } catch {
                         AppLog.history.error("saving transcript failed: \(String(describing: error), privacy: .public)")
+                        if recordingState == .idle {
+                            pillWindow.showNotice("Could not save to history", systemImage: "exclamationmark.triangle.fill")
+                            pillWindow.hide()
+                        }
                     }
                 }
             } catch {

@@ -36,7 +36,16 @@ private struct HistoryBrowser: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            if let warning = store.openWarning {
+                ErrorLabel(warning)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(.quaternary.opacity(0.5))
+                Divider()
+            }
             if store.recent.isEmpty {
                 EmptyPane {
                     ContentUnavailableView(
@@ -92,7 +101,7 @@ private struct HistoryBrowser: View {
                     }
                 }
                 if store.hasMore, query.isEmpty {
-                    Button("Load More") { try? store.loadMore() }
+                    Button("Load More") { loadMore() }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -112,14 +121,35 @@ private struct HistoryBrowser: View {
             .map { (date: $0.key, transcripts: $0.value) }
     }
 
+    private func loadMore() {
+        do {
+            try store.loadMore()
+        } catch {
+            AppLog.history.error("loading more history failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     private func refresh() {
-        let totals = (try? store.overviewStats().days) ?? []
-        wordsByDay = Dictionary(uniqueKeysWithValues: totals.map { ($0.date, $0.words) })
+        do {
+            let totals = try store.overviewStats().days
+            wordsByDay = Dictionary(uniqueKeysWithValues: totals.map { ($0.date, $0.words) })
+        } catch {
+            AppLog.history.error("loading history day totals failed: \(String(describing: error), privacy: .public)")
+        }
         refreshSearch()
     }
 
     private func refreshSearch() {
-        searchResults = query.isEmpty ? [] : (try? store.search(matching: query)) ?? []
+        if query.isEmpty {
+            searchResults = []
+        } else {
+            do {
+                searchResults = try store.search(matching: query)
+            } catch {
+                AppLog.history.error("searching history failed: \(String(describing: error), privacy: .public)")
+                searchResults = []
+            }
+        }
         if selected == nil { selection = displayed.first?.id }
     }
 }
