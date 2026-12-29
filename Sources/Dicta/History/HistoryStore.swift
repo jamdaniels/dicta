@@ -154,16 +154,8 @@ final class HistoryStore: ObservableObject {
                 table.column("text", .text).notNull()
                 table.column("wordCount", .integer).notNull()
                 table.column("durationSec", .double).notNull()
-            }
-        }
-        migrator.registerMigration("addRawTextToTranscripts") { db in
-            try db.alter(table: "transcripts") { table in
-                table.add(column: "rawText", .text)
-            }
-        }
-        migrator.registerMigration("addAudioFileNameToTranscripts") { db in
-            try db.alter(table: "transcripts") { table in
-                table.add(column: "audioFileName", .text)
+                table.column("rawText", .text)
+                table.column("audioFileName", .text)
             }
         }
         return migrator

@@ -30,12 +30,12 @@ enum Permission: String, CaseIterable, Identifiable {
     /// The ones to show. Where Input Monitoring comes with the override, it
     /// only appears if it is still missing afterwards.
     static func needed(
-        states: [Permission: PermissionsService.PermissionState],
+        granted: Set<Permission>,
         accessibilityIsOverride: Bool = Self.accessibilityIsOverride
     ) -> [Permission] {
         allCases.filter {
             $0 != .inputMonitoring || !accessibilityIsOverride
-                || (states[.accessibility] == .granted && states[.inputMonitoring] != .granted)
+                || (granted.contains(.accessibility) && !granted.contains(.inputMonitoring))
         }
     }
 
@@ -51,22 +51,19 @@ enum Permission: String, CaseIterable, Identifiable {
 
 @MainActor
 final class PermissionsService: ObservableObject {
-    enum PermissionState: String {
-        case granted
-        case denied
-        case notDetermined
-        case unknown
-    }
+    @Published private(set) var granted: Set<Permission> = []
 
-    @Published private(set) var states: [Permission: PermissionState] = [:]
-
-    var needed: [Permission] { Permission.needed(states: states) }
+    var needed: [Permission] { Permission.needed(granted: granted) }
 
     var missingCount: Int {
-        needed.filter { states[$0] != .granted }.count
+        needed.filter { !granted.contains($0) }.count
     }
 
     var allGranted: Bool { missingCount == 0 }
+
+    func isGranted(_ permission: Permission) -> Bool {
+        granted.contains(permission)
+    }
 
     private var requestedInputMonitoring = false
     /// Runs only while something is missing, to notice it being granted in
@@ -90,23 +87,22 @@ final class PermissionsService: ObservableObject {
     }
 
     func refresh() {
-        var current: [Permission: PermissionState] = [
-            .microphone: Self.microphoneState(),
-            .accessibility: Self.accessibilityState(),
-            .inputMonitoring: Self.inputMonitoringState(),
-        ]
+        var current: Set<Permission> = []
+        if Self.isMicrophoneGranted() { current.insert(.microphone) }
+        if Self.isAccessibilityGranted() { current.insert(.accessibility) }
+        if Self.isInputMonitoringGranted() { current.insert(.inputMonitoring) }
         // macOS keeps giving the app its old answer until it asks once. With the
         // override granted, asking shows no prompt.
         if Permission.accessibilityIsOverride, !requestedInputMonitoring,
-           current[.accessibility] == .granted, current[.inputMonitoring] != .granted {
+           current.contains(.accessibility), !current.contains(.inputMonitoring) {
             requestedInputMonitoring = true
             _ = CGRequestListenEventAccess()
-            current[.inputMonitoring] = Self.inputMonitoringState()
+            if Self.isInputMonitoringGranted() { current.insert(.inputMonitoring) }
         }
         defer { updateRefreshTimer() }
-        guard current != states else { return }
-        states = current
-        AppLog.permissions.info("permissions mic=\(self.states[.microphone]!.rawValue, privacy: .public) ax=\(self.states[.accessibility]!.rawValue, privacy: .public) input=\(self.states[.inputMonitoring]!.rawValue, privacy: .public)")
+        guard current != granted else { return }
+        granted = current
+        AppLog.permissions.info("permissions mic=\(current.contains(.microphone), privacy: .public) ax=\(current.contains(.accessibility), privacy: .public) input=\(current.contains(.inputMonitoring), privacy: .public)")
     }
 
     private func updateRefreshTimer() {
@@ -151,37 +147,17 @@ final class PermissionsService: ObservableObject {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
     }
 
-    private static func microphoneState() -> PermissionState {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            return .granted
-        case .denied, .restricted:
-            return .denied
-        case .notDetermined:
-            return .notDetermined
-        @unknown default:
-            return .unknown
-        }
+    private static func isMicrophoneGranted() -> Bool {
+        AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
 
-    private static func accessibilityState() -> PermissionState {
-        AXIsProcessTrusted() ? .granted : .denied
+    private static func isAccessibilityGranted() -> Bool {
+        AXIsProcessTrusted()
     }
 
-    private static func inputMonitoringState() -> PermissionState {
-        if CGPreflightListenEventAccess() {
-            return .granted
-        }
-
+    private static func isInputMonitoringGranted() -> Bool {
         // CGPreflightListenEventAccess can cache a stale false after a grant;
         // IOHIDCheckAccess reflects the live status without restarting.
-        switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
-        case kIOHIDAccessTypeGranted:
-            return .granted
-        case kIOHIDAccessTypeDenied:
-            return .denied
-        default:
-            return .notDetermined
-        }
+        CGPreflightListenEventAccess() || IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
     }
 }

@@ -1,4 +1,5 @@
 import AudioToolbox
+import CoreAudio
 import Foundation
 
 extension AudioObjectPropertyAddress {
@@ -18,11 +19,8 @@ struct MicrophoneDevice: Identifiable, Equatable {
     }
 
     static func defaultInputDeviceID() -> AudioDeviceID? {
-        var address = AudioObjectPropertyAddress(kAudioHardwarePropertyDefaultInputDevice)
-        var deviceID = AudioDeviceID(0)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID)
-        return status == noErr && deviceID != 0 ? deviceID : nil
+        guard let device = try? AudioHardwareSystem.shared.defaultInputDevice, device.id != 0 else { return nil }
+        return device.id
     }
 
     /// Calls `handler` whenever a device is connected or disconnected or the
@@ -45,16 +43,12 @@ struct MicrophoneDevice: Identifiable, Equatable {
     }
 
     private static func rawInputDevices() -> [MicrophoneDevice] {
-        var address = AudioObjectPropertyAddress(kAudioHardwarePropertyDevices)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
-        let count = Int(size) / MemoryLayout<AudioDeviceID>.size
-        var ids = [AudioDeviceID](repeating: 0, count: count)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids.compactMap { id in
-            guard hasInputStreams(id) else { return nil }
-            let name = humanReadableName(stringProperty(kAudioObjectPropertyName, of: id), fallbackID: id)
-            return MicrophoneDevice(id: id, uid: stringProperty(kAudioDevicePropertyDeviceUID, of: id) ?? String(id), name: name)
+        guard let devices = try? AudioHardwareSystem.shared.devices else { return [] }
+        return devices.compactMap { device in
+            guard (try? device.inputStreamConfiguration.contains { $0.mNumberChannels > 0 }) == true else { return nil }
+            let id = device.id
+            let name = humanReadableName(try? device.name, fallbackID: id)
+            return MicrophoneDevice(id: id, uid: (try? device.uid) ?? String(id), name: name)
         }
     }
 
@@ -63,28 +57,6 @@ struct MicrophoneDevice: Identifiable, Equatable {
             return "Microphone \(id)"
         }
         return trimmed
-    }
-
-    private static func stringProperty(_ selector: AudioObjectPropertySelector, of id: AudioDeviceID) -> String? {
-        var address = AudioObjectPropertyAddress(selector)
-        var value: CFString = "" as CFString
-        var size = UInt32(MemoryLayout<CFString>.size)
-        let status = withUnsafeMutablePointer(to: &value) {
-            AudioObjectGetPropertyData(id, &address, 0, nil, &size, $0)
-        }
-        return status == noErr ? value as String : nil
-    }
-
-    private static func hasInputStreams(_ id: AudioDeviceID) -> Bool {
-        var address = AudioObjectPropertyAddress(kAudioDevicePropertyStreamConfiguration, scope: kAudioObjectPropertyScopeInput)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr else { return false }
-        let bufferList = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
-        defer { bufferList.deallocate() }
-        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, bufferList) == noErr else { return false }
-        let list = bufferList.assumingMemoryBound(to: AudioBufferList.self)
-        let buffers = UnsafeMutableAudioBufferListPointer(list)
-        return buffers.contains { $0.mNumberChannels > 0 }
     }
 
     private var isUserFacing: Bool {

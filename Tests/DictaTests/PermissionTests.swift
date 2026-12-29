@@ -3,21 +3,21 @@ import Testing
 
 @Suite struct PermissionTests {
     @Test func olderVersionsAlwaysShowAllPermissions() {
-        #expect(Permission.needed(states: [:], accessibilityIsOverride: false) == Permission.allCases)
+        #expect(Permission.needed(granted: [], accessibilityIsOverride: false) == Permission.allCases)
         #expect(Permission.needed(
-            states: [.accessibility: .granted, .inputMonitoring: .granted],
+            granted: [.accessibility, .inputMonitoring],
             accessibilityIsOverride: false
         ) == Permission.allCases)
     }
 
     @Test func inputMonitoringShowsOnlyIfTheOverrideDidNotIncludeIt() {
-        #expect(!Permission.needed(states: [:], accessibilityIsOverride: true).contains(.inputMonitoring))
+        #expect(!Permission.needed(granted: [], accessibilityIsOverride: true).contains(.inputMonitoring))
         #expect(!Permission.needed(
-            states: [.accessibility: .granted, .inputMonitoring: .granted],
+            granted: [.accessibility, .inputMonitoring],
             accessibilityIsOverride: true
         ).contains(.inputMonitoring))
         #expect(Permission.needed(
-            states: [.accessibility: .granted, .inputMonitoring: .notDetermined],
+            granted: [.accessibility],
             accessibilityIsOverride: true
         ).contains(.inputMonitoring))
     }

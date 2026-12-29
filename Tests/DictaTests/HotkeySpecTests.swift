@@ -25,12 +25,6 @@ import Testing
         #expect(!HotkeySpec.isOtherModifierDown(than: HotkeySpec.fnKeyCode, flags: .maskSecondaryFn))
     }
 
-    @Test func normalizationRemovesDuplicatesLimitsCountAndKeepsDefault() {
-        #expect(HotkeySpec.normalized([]) == [.fn])
-        #expect(HotkeySpec.normalized([.fn, .fn, .key(49)]) == [.fn, .key(49)])
-        #expect(HotkeySpec.normalized([.fn, .key(49), .key(36)]) == [.fn, .key(49)])
-    }
-
     @Test func namesHighFunctionKeys() {
         #expect(HotkeySpec.key(105).displayName == "F13")
         #expect(HotkeySpec.key(107).displayName == "F14")

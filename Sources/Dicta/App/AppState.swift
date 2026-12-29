@@ -163,12 +163,11 @@ final class AppState: ObservableObject {
     /// the default so dictation can never become unreachable.
     var hotkeySpecs: [HotkeySpec] {
         get {
-            HotkeySpec.normalized(
-                (try? JSONDecoder().decode([HotkeySpec].self, from: hotkeySpecsData)) ?? []
-            )
+            let specs = (try? JSONDecoder().decode([HotkeySpec].self, from: hotkeySpecsData)) ?? []
+            return specs.isEmpty ? [.defaultHotkey] : specs
         }
         set {
-            let specs = HotkeySpec.normalized(newValue)
+            let specs = newValue.isEmpty ? [.defaultHotkey] : newValue
             guard let encoded = try? JSONEncoder().encode(specs) else { return }
             hotkeySpecsData = encoded
             eventTap.update(specs: specs)
@@ -185,7 +184,7 @@ final class AppState: ObservableObject {
 
     /// Adds an additional hotkey, ignoring one already bound.
     func addHotkey(_ spec: HotkeySpec) {
-        guard !hotkeySpecs.contains(spec) else { return }
+        guard hotkeySpecs.count < HotkeySpec.maximumCount, !hotkeySpecs.contains(spec) else { return }
         hotkeySpecs.append(spec)
     }
 
@@ -207,8 +206,8 @@ final class AppState: ObservableObject {
         _ = eventTap.start()
         // The tap can't be created until both permissions are granted, so try
         // again when a refresh finds them. start() does nothing if it's running.
-        permissionsObserver = permissions.$states.sink { [weak self] states in
-            guard let self, states[.accessibility] == .granted, states[.inputMonitoring] == .granted else { return }
+        permissionsObserver = permissions.$granted.sink { [weak self] granted in
+            guard let self, granted.contains(.accessibility), granted.contains(.inputMonitoring) else { return }
             self.shortcutFailed = !self.eventTap.start()
         }
         refreshSelectedProviderState()
@@ -489,8 +488,8 @@ final class AppState: ObservableObject {
     /// whole capture path without involving the model.
     func runMicTest() {
         guard !isRecording, micTestTask == nil else { return }
-        if permissions.states[.microphone] != .granted { permissions.refresh() }
-        guard permissions.states[.microphone] == .granted else {
+        if !permissions.isGranted(.microphone) { permissions.refresh() }
+        guard permissions.isGranted(.microphone) else {
             micTestState = .failed("Microphone permission required")
             return
         }

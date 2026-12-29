@@ -157,44 +157,32 @@ final class EventTapMonitor {
     }
 
     private func handleFlags(_ event: CGEvent) {
+        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         // A modifier-only hotkey is already held: only its own release ends the
-        // session.
+        // session. Fn also checks its flag on other flagsChanged events in case
+        // its own release was missed.
         if let activeSpec {
-            if let isDown = modifierDown(for: activeSpec, event: event), !isDown {
-                self.activeSpec = nil
-                activeSpecCanceled = false
-                onHotkeyUp?()
-            } else if let code = activeSpec.modifierKeyCode,
-                      HotkeySpec.isOtherModifierDown(than: code, flags: event.flags) {
-                activeSpecCanceled = true
-                onOtherKeyDown?()
+            if let code = activeSpec.modifierKeyCode {
+                if (activeSpec == .fn || keyCode == code),
+                   HotkeySpec.isModifierKeyDown(code, flags: event.flags) == false {
+                    self.activeSpec = nil
+                    activeSpecCanceled = false
+                    onHotkeyUp?()
+                } else if HotkeySpec.isOtherModifierDown(than: code, flags: event.flags) {
+                    activeSpecCanceled = true
+                    onOtherKeyDown?()
+                }
             }
             return
         }
         // Only the key's own press starts a dictation, not another modifier's
         // release while it is held.
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        guard !HotkeySpec.isOtherModifierDown(than: keyCode, flags: event.flags) else { return }
-        for spec in specs where spec.modifierKeyCode == keyCode && modifierDown(for: spec, event: event) == true {
-            activeSpec = spec
-            activeSpecCanceled = false
-            onHotkeyDown?()
-            return
-        }
-    }
-
-    /// Whether `spec` (a modifier-only hotkey) is currently held, given this
-    /// flagsChanged event, or nil if the event doesn't bear on `spec`.
-    private func modifierDown(for spec: HotkeySpec, event: CGEvent) -> Bool? {
-        switch spec {
-        case .fn:
-            return event.flags.contains(.maskSecondaryFn)
-        case let .modifierKey(code):
-            guard UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == code else { return nil }
-            return HotkeySpec.isModifierKeyDown(code, flags: event.flags)
-        default:
-            return nil
-        }
+        guard HotkeySpec.isModifierKeyDown(keyCode, flags: event.flags) == true,
+              !HotkeySpec.isOtherModifierDown(than: keyCode, flags: event.flags),
+              let spec = specs.first(where: { $0.modifierKeyCode == keyCode }) else { return }
+        activeSpec = spec
+        activeSpecCanceled = false
+        onHotkeyDown?()
     }
 
     private func releaseActiveHotkey() {

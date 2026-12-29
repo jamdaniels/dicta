@@ -30,15 +30,6 @@ enum HotkeySpec: Codable, Equatable, Hashable {
     static let escapeKeyCode: UInt16 = 53
     static let fnKeyCode: UInt16 = 63
 
-    /// Keeps persisted bindings usable even if an older build or a manually
-    /// edited defaults value contains duplicates, too many entries, or none.
-    static func normalized(_ specs: [HotkeySpec]) -> [HotkeySpec] {
-        var seen = Set<HotkeySpec>()
-        let unique = specs.filter { seen.insert($0).inserted }
-        let limited = Array(unique.prefix(maximumCount))
-        return limited.isEmpty ? [.defaultHotkey] : limited
-    }
-
     /// Names and CGEventFlags bits per modifier key code. Except for Fn they are
     /// the device-specific ones (NX_DEVICE*KEYMASK), so left and right variants
     /// of the same modifier are distinguishable in flagsChanged events.

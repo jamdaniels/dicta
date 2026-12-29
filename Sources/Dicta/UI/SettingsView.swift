@@ -219,7 +219,7 @@ struct SettingsView: View {
             ForEach(permissions.needed) { permission in
                 permissionRow(permission)
                 if permission == .accessibility, Permission.accessibilityIsOverride,
-                   permissions.states[permission] != .granted {
+                   !permissions.isGranted(permission) {
                     overrideSteps
                 }
             }
@@ -494,7 +494,7 @@ struct SettingsView: View {
     private func permissionRow(_ permission: Permission) -> some View {
         LabeledContent(permission.title) {
             HStack(spacing: 8) {
-                if permissions.states[permission] == .granted {
+                if permissions.isGranted(permission) {
                     SuccessLabel("Granted")
                 } else {
                     Button("Request") { permissions.request(permission) }
