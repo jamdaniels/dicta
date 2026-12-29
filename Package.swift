@@ -6,9 +6,6 @@ let package = Package(
     platforms: [
         .macOS(.v26)
     ],
-    products: [
-        .executable(name: "Dicta", targets: ["Dicta"])
-    ],
     dependencies: [
         // Without traits, FluidAudio leaves out text-to-speech, whose word lists
         // are partly GPL, speaker detection and text normalization.

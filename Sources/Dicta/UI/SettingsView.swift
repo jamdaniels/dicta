@@ -140,10 +140,7 @@ private struct SettingsContent: View {
 
     private var dictationSection: some View {
         Section {
-            // A plain centered HStack instead of LabeledContent: the latter
-            // aligns its label to the content's first text baseline, which
-            // the keycap's vertical padding pushes down, leaving "Shortcut"
-            // visually un-centered against the controls.
+            // HStack keeps "Shortcut" vertically centered against the keycaps.
             HStack {
                 Text("Shortcut")
                 Spacer(minLength: 12)
@@ -469,9 +466,7 @@ private struct SettingsContent: View {
                 }
             case let .downloading(progress):
                 HStack(spacing: 10) {
-                    // Always show a spinning indicator so the row keeps moving
-                    // even while the download fraction sits flat between large
-                    // model files — otherwise the UI looks stuck.
+                    // Spinner keeps the row alive while progress sits between large files.
                     ProgressView()
                         .controlSize(.small)
                     ProgressView(value: progress)
@@ -647,8 +642,7 @@ private struct LanguageRow: View {
         }
     }
 
-    /// Adding a language also switches to it. Removing the selected one falls
-    /// back to the first that is left.
+    /// Adding a language switches to it; removing the selected one falls back to Automatic.
     private func isFavorite(_ code: String) -> Binding<Bool> {
         Binding(
             get: { favorites.contains(code) || selection == code },
@@ -656,9 +650,9 @@ private struct LanguageRow: View {
                 if isOn {
                     favorites.append(code)
                     selection = code
-                } else if let next = shown.first(where: { $0.code != code }) {
+                } else {
                     favorites.removeAll { $0 == code }
-                    if selection == code { selection = next.code }
+                    if selection == code { selection = "" }
                 }
             }
         )

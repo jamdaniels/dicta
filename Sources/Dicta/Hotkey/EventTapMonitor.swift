@@ -1,5 +1,4 @@
 import AppKit
-import Foundation
 
 final class EventTapMonitor {
     var onHotkeyDown: (() -> Void)?

@@ -40,7 +40,6 @@ BUILD_BINARY="$(swift build -c "$CONFIG" "${SWIFT_FLAGS[@]}" --show-bin-path)/$P
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 cp "$BUILD_BINARY" "$APP_BINARY"
-chmod +x "$APP_BINARY"
 cp "$ROOT_DIR/Resources/Info.plist" "$INFO_PLIST"
 plutil -replace CFBundleName -string "$APP_NAME" "$INFO_PLIST"
 plutil -replace CFBundleExecutable -string "$APP_NAME" "$INFO_PLIST"
@@ -74,9 +73,6 @@ if ! DEVELOPER_DIR="$ACTOOL_DEVELOPER_DIR" xcrun actool "$ROOT_DIR/Resources/Ass
   fi
   echo "warning: actool failed; app accent color will fall back to the system default" >&2
 fi
-
-# By name, because .build can still hold bundles of packages no longer used.
-cp -R "$(dirname "$BUILD_BINARY")/GRDB_GRDB.bundle" "$APP_RESOURCES/"
 
 # Only sandboxed apps need Sparkle's XPC services.
 SPARKLE="$APP_CONTENTS/Frameworks/Sparkle.framework"

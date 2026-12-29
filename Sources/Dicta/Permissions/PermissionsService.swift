@@ -184,6 +184,8 @@ final class PermissionsService: ObservableObject {
             return .granted
         }
 
+        // CGPreflightListenEventAccess can cache a stale false after a grant;
+        // IOHIDCheckAccess reflects the live status without restarting.
         switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
         case kIOHIDAccessTypeGranted:
             return .granted

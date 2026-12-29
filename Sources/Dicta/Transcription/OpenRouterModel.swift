@@ -1,5 +1,3 @@
-import Foundation
-
 /// Speech-to-text models offered through OpenRouter. The raw value is the
 /// OpenRouter model ID.
 enum OpenRouterModel: String, CaseIterable, Identifiable {

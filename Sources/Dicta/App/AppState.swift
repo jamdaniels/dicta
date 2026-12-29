@@ -1,5 +1,4 @@
 import AppKit
-import AudioToolbox
 import Combine
 import Foundation
 import SwiftUI
@@ -733,7 +732,6 @@ final class AppState: ObservableObject {
                     pillWindow.showNotice(notices.joined(separator: ". "), systemImage: "exclamationmark.triangle.fill")
                 }
                 recordingState = .idle
-                AppLog.transcription.info("transcription succeeded")
                 if savesHistory, !result.text.isEmpty {
                     let audioFileName = await saveRecording(samples)
                     do {

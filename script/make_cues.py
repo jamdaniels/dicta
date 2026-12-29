@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerates Resources/cue-*.wav, the cues played when recording starts.
 
-Five short, soft sounds the user can pick between in Settings > Sound:
+Five short, soft sounds the user can pick between in Settings > Dictation:
 
   pop      two quick rising sine tones, like the macOS dictation chime
   marimba  warm mallet strike with inharmonic bar partials
@@ -9,7 +9,7 @@ Five short, soft sounds the user can pick between in Settings > Sound:
   glass    quiet FM bell shimmer
   wood     soft woodblock knock (resonated noise plus a low thump)
 
-Crackle avoidance, learned from the old blip.wav: raised-cosine attacks,
+Crackle avoidance: raised-cosine attacks,
 exponential decays, no feedback delay lines, a gentle global lowpass, and
 peak normalization with headroom plus a cosine fade-out at the end.
 """
@@ -24,8 +24,6 @@ SAMPLE_RATE = 48000
 
 def envelope(t, attack, hold, tau):
     """Raised-cosine attack, optional hold, then exponential decay."""
-    if t < 0:
-        return 0.0
     if t < attack:
         return 0.5 - 0.5 * math.cos(math.pi * t / attack)
     if t < attack + hold:

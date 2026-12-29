@@ -1,5 +1,3 @@
-import Foundation
-
 struct TranscriptionResult: Sendable, Equatable {
     var text: String
     var rawText: String?

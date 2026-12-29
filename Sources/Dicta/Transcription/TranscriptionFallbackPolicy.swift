@@ -1,9 +1,5 @@
-import Foundation
-
 /// Decides what to do when a cloud transcriber fails mid-dictation.
-/// Falling back to the local model is only acceptable when the model is
-/// already on disk — kicking off a multi-hundred-megabyte download inside a
-/// dictation would hang the "transcribing" pill for minutes.
+/// Falls back to a local model only when one is already downloaded.
 struct TranscriptionFallbackPolicy {
     enum Decision: Equatable {
         /// Transcribe with the on-device model. `notice` is a problem that

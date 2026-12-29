@@ -1,5 +1,3 @@
-import Foundation
-
 /// Runs the local models and keeps at most one of them in memory. Everything
 /// here happens one after the other, so a model is never unloaded while it is
 /// transcribing, and a dictation during a switch waits for the new model.

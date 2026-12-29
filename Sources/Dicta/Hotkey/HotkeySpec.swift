@@ -1,5 +1,4 @@
 import CoreGraphics
-import Foundation
 
 enum HotkeySpec: Codable, Equatable, Hashable {
     case fn

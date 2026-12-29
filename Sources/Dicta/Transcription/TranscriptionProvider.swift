@@ -1,5 +1,3 @@
-import Foundation
-
 enum TranscriptionProvider: String, CaseIterable, Identifiable {
     case localCohere
     case localParakeet
