@@ -71,8 +71,8 @@ final class PermissionsService: ObservableObject {
     private var requestedInputMonitoring = false
     /// Runs only while something is missing, to notice it being granted in
     /// System Settings.
-    private nonisolated(unsafe) var refreshTimer: Timer?
-    private nonisolated(unsafe) var activationObserver: NSObjectProtocol?
+    private var refreshTimer: Timer?
+    private var activationObserver: NSObjectProtocol?
 
     // String value of kAXTrustedCheckOptionPrompt; the C global is not concurrency-safe to reference.
     private static let axTrustedCheckOptionPromptKey = "AXTrustedCheckOptionPrompt"
@@ -90,7 +90,7 @@ final class PermissionsService: ObservableObject {
         }
     }
 
-    deinit {
+    isolated deinit {
         refreshTimer?.invalidate()
         if let activationObserver {
             NotificationCenter.default.removeObserver(activationObserver)

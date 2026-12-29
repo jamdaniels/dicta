@@ -27,7 +27,9 @@ struct MainWindow: View {
         .id(session)
         // Wide enough that History's search field never pushes the tabs off center.
         .frame(minWidth: 660, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
-        .steadyTitleBar()
+        // The automatic style shows the title bar's blur only on hover, and per
+        // scroll view. The hard one is always there, across the whole window.
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .navigationTitle(state.selectedSection.rawValue)
         // A Dock icon and app switcher entry only while the window is open. Set here
         // too for windows macOS restores at launch.
@@ -50,9 +52,7 @@ struct MainWindow: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.flexible)
-            }
+            ToolbarSpacer(.flexible)
         }
     }
 }
@@ -70,16 +70,5 @@ extension View {
                     .fill(.separator.opacity(0.5))
                     .frame(width: 1)
             }
-    }
-
-    /// The automatic style shows the title bar's blur only on hover, and per
-    /// scroll view. The hard one is always there, across the whole window.
-    @ViewBuilder
-    fileprivate func steadyTitleBar() -> some View {
-        if #available(macOS 26.0, *) {
-            scrollEdgeEffectStyle(.hard, for: .top)
-        } else {
-            self
-        }
     }
 }

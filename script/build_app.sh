@@ -27,7 +27,7 @@ INFO_PLIST="$APP_CONTENTS/Info.plist"
 cd "$ROOT_DIR"
 
 # SwiftPM's Swift Build engine links with --sysroot only, so clang stamps the
-# binary with the deployment target (14.0) as its SDK version. AppKit then runs
+# binary with the deployment target (26.0) as its SDK version. AppKit then runs
 # the app in compatibility mode with old window chrome. Pass the SDK explicitly.
 SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 # The packages are public. Without --disable-keychain, SwiftPM asks for the GitHub login in the keychain

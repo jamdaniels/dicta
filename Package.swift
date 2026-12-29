@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "Dicta",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v26)
     ],
     products: [
         .executable(name: "Dicta", targets: ["Dicta"])
